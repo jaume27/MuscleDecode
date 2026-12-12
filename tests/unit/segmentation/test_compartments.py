@@ -16,6 +16,7 @@ from functools import lru_cache
 import numpy as np
 import pytest
 
+from muscledecode.model.types import SequenceClass
 from muscledecode.processing.segmentation import (
     COMPARTIMENTS_CUIXA,
     LLINDAR_REVISIO,
@@ -108,6 +109,15 @@ def test_tall_sense_cuixes_queda_anotat():
     r = CompartmentSegmenter().segment(dataclasses.replace(img, data=d), {})
     assert r.talls_sense_segmentacio == {0: "SENSE_COS"}
     assert not any(m.data[0].any() for m in r.masks.values())
+
+
+@pytest.mark.parametrize("seq", [SequenceClass.STIR, SequenceClass.DIXON_FF])
+def test_compartiments_nomes_t1(seq):
+    img, _, _, _ = _cas()
+    altre = dataclasses.replace(img, series=dataclasses.replace(img.series, sequence=seq))
+    with pytest.raises(SegmentationError) as e:
+        CompartmentSegmenter().segment(altre, {})
+    assert e.value.codi == "SEQUENCIA_NO_T1"
 
 
 def test_errors():

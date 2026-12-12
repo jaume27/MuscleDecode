@@ -101,6 +101,15 @@ def test_resultat_nou_tracat_i_entrada_intacta():
     assert np.array_equal(n4_correct(img, m).data, nou.data)
 
 
+def test_mascara_absent_a_la_graella_reduida():
+    img, _, _, _ = _cas(None)
+    m = np.zeros(img.data.shape, dtype=bool)
+    m[:, 1::2, 1::2] = True
+    with pytest.raises(N4Error) as e:
+        n4_bias_field(dataclasses.replace(img, data=np.ones_like(img.data)), m, {"factor_reduccio": 4})
+    assert e.value.codi == "MASCARA_INSUFICIENT"
+
+
 def test_errors():
     img, _, _, m = _cas(None)
     with pytest.raises(N4Error) as e:

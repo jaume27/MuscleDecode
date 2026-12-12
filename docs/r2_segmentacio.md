@@ -118,6 +118,8 @@ print(len(r.masks), sorted(r.referencies))   # 16 ['cos', 'femur', 'fons', 'grei
 
 ## PO-5 · Pla B per compartiments i confiança (`r2/po5-compartiments`)
 
+El segmentador només admet T1. Qualsevol altra seqüència retorna l'error `SEQUENCIA_NO_T1` abans de calcular les màscares.
+
 Apilada sobre `r2/po2-referencies`. Segons la PO-8 (`docs/r2_viabilitat_segmentacio.md`), la ruta A (models preentrenats) està bloquejada per Q4. Mentrestant, el segmentador automàtic disponible és el **pla B** del document mestre (9.2 [RD]).
 
 ### `CompartmentSegmenter` (`segmentation/compartments.py`)
@@ -181,4 +183,4 @@ nova = apply_contour_correction(mask, {3: p3, 4: p4})        # «polígon per ta
 - **Coordenades:** els vèrtexs són índexs de l'array (`fila`, `columna`). Convertir clics de pantalla a índexs (inversions radiològiques del visor) és feina de la UI.
 - **Errors** (`ContourEditError.codi`): `POLIGON_INVALID` (menys de 3 vèrtexs, forma incorrecta o no finits), `POLIGON_FORA_DEL_TALL`, `POLIGON_BUIT` (vèrtexs alineats), `TALL_FORA_DE_RANG`, `MASCARA_INVALIDA` i `CORRECCIO_BUIDA`.
 - **Sense control de solapaments:** si el polígon trepitja un altre múscul, és decisió del metge.
-- **Proves:** 16 tests (`tests/unit/segmentation/test_edit_contour.py`).
+- **Proves:** casos de correcció i rebuig de polígons mal formats (`tests/unit/segmentation/test_edit_contour.py`).

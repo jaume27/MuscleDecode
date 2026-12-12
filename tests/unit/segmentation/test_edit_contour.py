@@ -72,6 +72,10 @@ def test_correccio_de_diversos_talls_es_tot_o_res():
 
 
 @pytest.mark.parametrize("tall,poligon,codi", [
+    (2, np.empty((3, 0)), "POLIGON_INVALID"),
+    (2, np.empty((0, 3)), "POLIGON_INVALID"),
+    (2, [], "POLIGON_INVALID"),
+    (2, [[1, 2], [3]], "POLIGON_INVALID"),
     (2, np.array([[1, 1], [2, 2]]), "POLIGON_INVALID"),
     (2, np.array([[1, 1, 1], [2, 2, 2], [3, 3, 3]]), "POLIGON_INVALID"),
     (2, np.array([[1, 1], [np.nan, 2], [3, 3]]), "POLIGON_INVALID"),

@@ -37,9 +37,12 @@ class ContourEditError(ValueError):
 
 
 def _poligon(poligon_px: Any, forma: tuple[int, int]) -> np.ndarray:
-    p = np.asarray(poligon_px, dtype=np.float64)
-    if p.size == 0:
-        return np.zeros((0, 2))
+    try:
+        p = np.asarray(poligon_px, dtype=np.float64)
+    except (ValueError, TypeError) as exc:
+        raise ContourEditError("POLIGON_INVALID", "calen parelles de coordenades numèriques") from exc
+    if p.shape == (0, 2):
+        return p
     if p.ndim != 2 or p.shape[1] != 2:
         raise ContourEditError("POLIGON_INVALID", f"s'espera (n, 2) en (fila, columna), no {p.shape}")
     if len(p) < 3:

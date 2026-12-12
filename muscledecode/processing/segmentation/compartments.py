@@ -44,6 +44,7 @@ from skimage.morphology import convex_hull_image
 
 from muscledecode.model.types import ImageVolume, MuscleId, MuscleMask
 
+from ..preproc._geometry import seq_name
 from ..preproc.bias import body_mask
 from ..preproc.landmarks import Landmarks
 from .base import SegmentationError, SegmentationResult
@@ -228,6 +229,9 @@ class CompartmentSegmenter:
 
     def segment(self, vol: ImageVolume, context: Mapping[str, Any]) -> SegmentationResult:
         p = self.params
+        seq = seq_name(vol.series.sequence)
+        if seq != "T1":
+            raise SegmentationError("SEQUENCIA_NO_T1", f"el pla B necessita una cuixa T1, no {seq}")
         d = np.asarray(vol.data, dtype=np.float64)
         if d.ndim != 3:
             raise SegmentationError("VOLUM_INVALID", f"s'espera (z, y, x), no {d.shape}")
@@ -286,7 +290,6 @@ class CompartmentSegmenter:
                 out[("medial", lat)][k] = med
                 out[("posterior", lat)][k] = env & ~ant & ~med
 
-        seq = vol.series.sequence
         masks: dict[str, MuscleMask] = {}
         for n_c, ((comp, lat), data) in enumerate(sorted(out.items())):
             mid = MuscleId("cuixa", f"compartiment_{comp}", lat, comp)  # type: ignore[arg-type]
@@ -294,7 +297,7 @@ class CompartmentSegmenter:
             masks[mid.id_regio] = MuscleMask(
                 muscle=mid, data=data, geometry=vol.geometry, font="compartiments",
                 etiqueta_mascara=_ETIQUETA_BASE + n_c, estat="ok" if data.any() else "no_identificable",
-                confianca=None, dice_plecs=None, revisio_requerida=True, sequencia_base=seq,
+                confianca=None, dice_plecs=None, revisio_requerida=True, sequencia_base=vol.series.sequence,
             )
         if not any(m.data.any() for m in masks.values()):
             raise SegmentationError("SENSE_COMPARTIMENTS", f"cap tall segmentable: {sorted(set(talls_sense.values()))}")
@@ -305,4 +308,3 @@ class CompartmentSegmenter:
         origen = {k: "automatica" for k in refs}
         return SegmentationResult(masks=masks, referencies=refs, landmarks=Landmarks(),
                                   origen_referencies=origen, talls_sense_segmentacio=talls_sense)
-

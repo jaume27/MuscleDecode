@@ -123,16 +123,31 @@ def test_resultat_nou_de_nomes_lectura_i_entrada_intacta():
     assert np.array_equal(np.asarray(img.data), abans) and img.transformacions == []
 
 
-def test_compatible_amb_el_greix_t1_de_r3():
+@pytest.mark.parametrize("d1", [False, True], ids=["original", "D1"])
+def test_compatible_amb_el_greix_t1_de_r3(d1):
     from muscledecode.processing.quantification.fat_t1 import fat_t1_tots
     img, masks, ver = _cas()
     seg = ExpertImportSegmenter().segment(img, {"anotacions": masks})
     rel = relative_intensity_t1(img, seg.referencies)
-    res = fat_t1_tots(rel, seg.masks, focus_min_mm2=10.0)
-    ver_res = fat_t1_tots(relativa_des_de_veritat(img, ver), masks, focus_min_mm2=10.0)
+    # La prova original es va definir amb ajust lliure per múscul. D1 és l'ajust conjunt actual.
+    opcions = {} if d1 else dict(abast="muscul", ancorar_greix=False, variancia_comuna=False)
+    res = fat_t1_tots(rel, seg.masks, focus_min_mm2=10.0, **opcions)
+    ver_res = fat_t1_tots(relativa_des_de_veritat(img, ver), masks, focus_min_mm2=10.0, **opcions)
     assert set(res) == set(masks)
     for rid, r in res.items():
         assert r.avaluable and ver_res[rid].avaluable
         fa = r.mesures["fraccio_area_greix_t1"].valor
         fb = ver_res[rid].mesures["fraccio_area_greix_t1"].valor
-        assert abs(fa - fb) <= 0.005, (rid, fa, fb)
+        if not d1:
+            assert abs(fa - fb) <= 0.005, (rid, fa, fb)
+            continue
+        # D1 classifica vòxels sencers. Limitem el desacord espacial, sense compensar
+        # canvis de signe oposat a la mateixa regió (vegeu docs/r2_intensitat_relativa.md).
+        assert r.ajust.ancorat and r.ajust.variancia_comuna and r.ajust.abast == "conjunt"
+        assert r.retall == ver_res[rid].retall
+        a, b = r.prob_greix, ver_res[rid].prob_greix
+        assert np.array_equal(np.isfinite(a), np.isfinite(b))
+        n = np.isfinite(a).sum()
+        canvis = np.count_nonzero((a > 0.5) != (b > 0.5))
+        assert canvis <= 0.001 * n, (rid, canvis, n)
+        assert abs(fa - fb) <= 100 * canvis / n + 1e-10, (rid, fa, fb)

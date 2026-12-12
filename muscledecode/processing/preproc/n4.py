@@ -190,6 +190,8 @@ def n4_bias_field(vol: Any, mask: np.ndarray, params: Optional[Mapping[str, Any]
     base = [max(1, int(math.ceil(e / float(p["distancia_spline_mm"])))) for e in ext]
 
     vsub = valid[np.ix_(iz, iy, ix)]
+    if not vsub.any():
+        raise N4Error("MASCARA_INSUFICIENT", "cap vòxel vàlid després de reduir la graella de N4")
     logv = np.zeros(vsub.shape)
     logv[vsub] = np.log(d[np.ix_(iz, iy, ix)][vsub])
     logf = np.zeros(vsub.shape)

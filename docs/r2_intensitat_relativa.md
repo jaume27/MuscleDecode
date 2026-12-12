@@ -51,6 +51,7 @@ python -m pytest tests/unit/processing/test_preproc_intensity.py -q
 - **Validació amb el fantoma:**
   - amb les referències de la veritat, Ĩ és idèntica a la de `relativa.py` (|Δ| ≤ 10⁻⁶);
   - amb les referències automàtiques (PO-2), l'error màxim dins dels músculs és de 0,004 amb biaix radial del 30 %. La **tolerància declarada** és de **0,01**;
-  - la fracció de greix T1 de R3 hi difereix ≤ 0,005 en els 16 músculs (de fet, 0).
+  - amb la GMM original per múscul es conserva el límit de 0,005 punts percentuals de diferència en la fracció d'àrea de greix T1.
+  - amb D1 (GMM conjunta ancorada amb variància comuna), la prova compara també els mapes binaris. Amb les llavors 0–7, forma 8 × 128 × 224 i sense biaix, van canviar 7 de 145.920 classificacions entre referències automàtiques i conegudes. La diferència màxima de fracció per regió va ser de 0,083 punts arrodonint a l'alça. Per a la regressió del fantoma (llavor 5) es limita el desacord al 0,1 % dels vòxels mesurats de cada regió. És una tolerància de prova sintètica, sense valor clínic.
 - **Biaix en el pla:** la referència per tall corregeix el biaix en z, però no el del pla. Per això les mesures han d'anar amb N4 (PO-4).
 - **Rendiment:** O(vòxels), un sol recorregut per tall; uns pocs mil·lisegons per a 8 × 128 × 224.
