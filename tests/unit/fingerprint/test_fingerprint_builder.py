@@ -267,6 +267,12 @@ def test_asimetria_de_grau():
     assert [x["camps_suport"][0] for x in t] == ["regions[cuixa.sartori.D].escales.mercuri_intern_0_5"]
 
 
+def test_asimetria_de_grau_amb_enters_de_numpy():
+    """R3 pot derivar els graus amb numpy (np.digitize): np.int64 també és un grau numèric."""
+    t = asymmetry_findings(_pair(20.0, 20.0, gd=np.int64(3), ge=np.int64(1)))
+    assert len(t) == 1 and "−2" not in t[0]["descripcio"] and "+2" in t[0]["descripcio"]
+
+
 def test_grau_derivat_i_expert_no_es_comparen():
     d = fx.region("sartori", "D", 10, mesures={}, escales={"mercuri_intern_0_5": fx.mercuri(1)})
     e = fx.region("sartori", "E", 20, mesures={}, escales={})

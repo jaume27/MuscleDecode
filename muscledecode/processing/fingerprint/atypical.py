@@ -20,7 +20,8 @@ volums esperats o normes que no tenim (secció 5.10): no es generen.
 from __future__ import annotations
 
 import math
-from typing import Iterable
+from numbers import Integral
+from typing import Any, Iterable
 
 from muscledecode.model.types import Estat, RegionObservation
 from muscledecode.model.validate import region_field_path
@@ -39,6 +40,11 @@ def _pairs(regions: Iterable[RegionObservation]) -> list[tuple[RegionObservation
             if other is not None:
                 out.append((by_id[rid], other))
     return out
+
+
+def _is_grade_int(x: Any) -> bool:
+    """Enter de Python o de numpy (``ValorEscala`` admet tots dos), però no booleà."""
+    return isinstance(x, Integral) and not isinstance(x, bool)  # np.bool_ no és Integral
 
 
 def asymmetry_findings(regions: Iterable[RegionObservation]) -> list[dict]:
@@ -71,9 +77,9 @@ def asymmetry_findings(regions: Iterable[RegionObservation]) -> list[dict]:
                 vd, ve = gd[clau], ge[clau]
                 if vd.estat is not Estat.AVALUABLE or ve.estat is not Estat.AVALUABLE:
                     continue
-                if not (isinstance(vd.valor, int) and isinstance(ve.valor, int)):
+                if not (_is_grade_int(vd.valor) and _is_grade_int(ve.valor)):
                     continue  # graus no numèrics: no hi ha distància definida
-                delta_g = vd.valor - ve.valor
+                delta_g = int(vd.valor) - int(ve.valor)
                 if abs(delta_g) >= 1:
                     out.append({
                         "tipus": "asimetria_rellevant",
