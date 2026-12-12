@@ -317,8 +317,6 @@ def fat_t1(rel: ImageVolume, mask: MuscleMask, metode: Metode = "gmm2", *,
     _comprova_geometria(rel, mask)
     rid = mask.muscle.id_regio
     usa_gmm = metode in METODES_GMM or (metode == "lineal" and mu_muscul is None)
-    if usa_gmm and abast == "conjunt" and ajust is None:
-        raise ValueError("abast='conjunt' necessita `ajust` (fes servir fat_t1_tots o ajusta_gmm_t1)")
     if not isinstance(variancia_comuna, bool):
         raise ValueError("variancia_comuna ha de ser bool")
     if ajust is not None and abast != "conjunt":
@@ -364,6 +362,8 @@ def fat_t1(rel: ImageVolume, mask: MuscleMask, metode: Metode = "gmm2", *,
             except ValueError as e:   # massa pocs vòxels per a K = 3
                 return ResultatGreixT1(rid, _no_avaluable(MotiuNoAvaluable.MASCARA_INSUFICIENT, str(e), base))
         else:
+            if ajust is None:
+                raise ValueError("abast='conjunt' necessita `ajust` (fes servir fat_t1_tots o ajusta_gmm_t1)")
             aj = ajust
         params["gmm"] = aj.resum()
         if aj.k_bloquejants:
@@ -450,11 +450,14 @@ def fat_t1(rel: ImageVolume, mask: MuscleMask, metode: Metode = "gmm2", *,
 
 
 def fat_t1_tots(rel: ImageVolume, masks: Mapping[str, MuscleMask], metode: Metode = "gmm2", *,
-                focus_min_mm2: float, abast: Abast = "muscul", ancorar_greix: bool = False,
-                variancia_comuna: bool = False, min_voxels: int = MIN_VOXELS_DEFECTE,
+                focus_min_mm2: float, abast: Abast = "conjunt", ancorar_greix: bool = True,
+                variancia_comuna: bool = True, min_voxels: int = MIN_VOXELS_DEFECTE,
                 **kw) -> dict[str, ResultatGreixT1]:
     """`fat_t1` per a totes les màscares. Amb abast='conjunt', un sol ajust GMM amb els vòxels
-    (Ĩ finita) de totes les màscares avaluables."""
+    (Ĩ finita) de totes les màscares avaluables. Per defecte (D1), la mitjana del greix
+    queda ancorada a 1 i els components comparteixen variància."""
+    if not isinstance(variancia_comuna, bool):
+        raise ValueError("variancia_comuna ha de ser bool")
     _valida_parametres(metode, abast, ancorar_greix, focus_min_mm2, kw.get("connectivitat_focus", 8),
                        min_voxels, kw.get("llindar"), kw.get("radi_mm"), kw.get("constant_c"),
                        kw.get("finestra"), kw.get("nbins", NBINS_OTSU_DEFECTE), kw.get("mu_muscul"))
@@ -474,7 +477,10 @@ def fat_t1_tots(rel: ImageVolume, masks: Mapping[str, MuscleMask], metode: Metod
             if v.size >= min_voxels:
                 trossos.append(v)
                 regions.append(rid)
-        if trossos:
+        # K=3 requereix sis mostres fins i tot si el mínim de la màscara és inferior.
+        if sum(v.size for v in trossos) < 6:
+            min_voxels = max(min_voxels, 6)
+        else:
             ajust = ajusta_gmm_t1(np.concatenate(trossos), abast="conjunt", ancorar_greix=ancorar_greix,
                                   variancia_comuna=variancia_comuna, regions=tuple(regions))
     if metode == "midgrey" and masks:
@@ -485,12 +491,6 @@ def fat_t1_tots(rel: ImageVolume, masks: Mapping[str, MuscleMask], metode: Metod
                                        kw["radi_mm"], kw["constant_c"], kw["finestra"])
     out = {}
     for rid, mk in masks.items():
-        if usa_gmm and abast == "conjunt" and ajust is None:
-            # cap màscara avaluable: fat_t1 donarà el no_avaluable que toqui sense necessitar l'ajust
-            out[rid] = fat_t1(rel, mk, metode, focus_min_mm2=focus_min_mm2, abast="muscul",
-                              ancorar_greix=ancorar_greix, variancia_comuna=variancia_comuna,
-                              min_voxels=min_voxels, **kw)
-            continue
         out[rid] = fat_t1(rel, mk, metode, focus_min_mm2=focus_min_mm2, abast=abast,
                           ancorar_greix=ancorar_greix, variancia_comuna=variancia_comuna,
                           ajust=ajust, min_voxels=min_voxels, **kw)

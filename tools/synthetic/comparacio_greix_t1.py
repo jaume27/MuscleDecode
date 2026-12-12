@@ -22,15 +22,12 @@ from tools.synthetic.relativa import relativa_des_de_veritat
 
 # Configuracions comparades: (nom, kwargs de fat_t1_tots)
 CONFIGURACIONS: list[tuple[str, dict]] = [
-    ("gmm2 · múscul", dict(metode="gmm2")),
-    ("gmm2 · múscul · var. comuna", dict(metode="gmm2", variancia_comuna=True)),
-    ("gmm2 · múscul · ancorat", dict(metode="gmm2", ancorar_greix=True)),
-    ("gmm2 · múscul · ancorat · var. comuna", dict(metode="gmm2", ancorar_greix=True, variancia_comuna=True)),
-    ("gmm2 · conjunt", dict(metode="gmm2", abast="conjunt")),
-    ("gmm2 · conjunt · var. comuna", dict(metode="gmm2", abast="conjunt", variancia_comuna=True)),
-    ("gmm2 · conjunt · ancorat", dict(metode="gmm2", abast="conjunt", ancorar_greix=True)),
-    ("gmm2 · conjunt · ancorat · var. comuna", dict(metode="gmm2", abast="conjunt", ancorar_greix=True,
-                                                    variancia_comuna=True)),
+    # Totes les opcions són explícites per conservar els comparadors quan canvia D1.
+    *[(f"gmm2 · {nom}" + (" · ancorat" if ancorat else "") + (" · var. comuna" if comuna else ""),
+       dict(metode="gmm2", abast=abast, ancorar_greix=ancorat, variancia_comuna=comuna))
+      for abast, nom in (("muscul", "múscul"), ("conjunt", "conjunt"))
+      for ancorat in (False, True)
+      for comuna in (False, True)],
     ("gmm2_suau · conjunt · ancorat · var. comuna", dict(metode="gmm2_suau", abast="conjunt", ancorar_greix=True,
                                                          variancia_comuna=True)),
     ("lineal · μ de la GMM conjunta ancorada", dict(metode="lineal", abast="conjunt", ancorar_greix=True,

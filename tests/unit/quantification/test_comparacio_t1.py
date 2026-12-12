@@ -9,8 +9,7 @@ from tools.synthetic import comparacio_greix_t1 as c
 
 
 def test_comparacio_inclou_totes_les_variants_gmm2():
-    opcions = {(cfg.get("abast", "muscul"), cfg.get("ancorar_greix", False),
-                cfg.get("variancia_comuna", False))
+    opcions = {(cfg["abast"], cfg["ancorar_greix"], cfg["variancia_comuna"])
                for _, cfg in c.CONFIGURACIONS if cfg["metode"] == "gmm2"}
     assert opcions == set(itertools.product(("muscul", "conjunt"), (True, False), (True, False)))
 

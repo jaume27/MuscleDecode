@@ -17,8 +17,9 @@ Cada valor és una `Mesura` (secció 8.4) amb mètode, paràmetres i `criteri_re
 ```python
 from muscledecode.processing.quantification import fat_t1_tots
 
-res = fat_t1_tots(rel, mascares, "gmm2", focus_min_mm2=…,          # obligatori, sense valor per defecte
-                  abast="conjunt", ancorar_greix=True, variancia_comuna=True)
+# Integració amb R1. Cal passar el mínim de focus acordat per separat.
+opcions = config.section("quantificacio_t1")
+res = fat_t1_tots(rel, mascares, focus_min_mm2=focus_min_mm2, **opcions)
 res["cuixa.vast_lateral.D"].mesures["fraccio_area_greix_t1"].valor
 ```
 
@@ -42,7 +43,9 @@ Opcions de la GMM (decisió de l'equip: implementar-les totes i comparar):
 - `ancorar_greix=True`: la mitjana del greix es fixa a Ĩ = 1 ([RD §8.1]).
 - `variancia_comuna=True`: una sola variància per als dos components (GMM *tied*).
 
-**Valors per defecte = lectura literal de [PS]** (`gmm2`, per múscul, sense ancoratge, variàncies lliures). Segons la comparació de sota, **no és la millor opció**. Cal decidir-ho amb l'equip (vegeu «Decisions pendents»).
+**D1 al prototip de R3.** `fat_t1_tots` aplica per defecte `gmm2` amb ajust conjunt, greix ancorat i variància comuna. La secció `quantificacio_t1` de `config/default.yaml` coincideix amb la signatura. R1 l'ha de passar explícitament en integrar JO-1 per reflectir canvis del YAML.
+
+Per reproduir la variant original cal passar `abast="muscul", ancorar_greix=False, variancia_comuna=False`. Les funcions de baix nivell `fat_t1` (una sola màscara) i `ajusta_gmm_t1` conserven els valors originals. Per obtenir un ajust compartit cal cridar `fat_t1_tots` amb totes les màscares alhora.
 
 ## Comparació sobre fantomes (12/12/2026)
 
@@ -50,7 +53,7 @@ Opcions de la GMM (decisió de l'equip: implementar-les totes i comparar):
 
 | Mètode | soroll 2 % | soroll 5 % | soroll 10 % | 5 % + biaix 30 % sense N4 | 5 %, intermuscular = múscul |
 |---|---|---|---|---|---|
-| gmm2 · múscul (per defecte, [PS] literal) | 15.3 / 21.0 | 10.1 / 19.9 | 2.4 / 11.3 (10 NA) | 10.2 / 22.7 | 5.1 / 11.2 (12 NA) |
+| gmm2 · múscul ([PS] literal) | 15.3 / 21.0 | 10.1 / 19.9 | 2.4 / 11.3 (10 NA) | 10.2 / 22.7 | 5.1 / 11.2 (12 NA) |
 | gmm2 · múscul · var. comuna | 5.8 / 18.8 (6 NA) | 3.3 / 14.8 | 1.1 / 6.3 (9 NA) | 3.3 / 14.8 | 0.8 / 2.5 (12 NA) |
 | gmm2 · múscul · ancorat | 6.9 / 18.8 | 3.2 / 10.2 | 1.4 / 5.6 | 3.4 / 15.4 | 3.8 / 13.9 |
 | gmm2 · múscul · ancorat · var. comuna | 0.9 / 3.5 | 0.9 / 2.8 | 1.0 / 3.3 | 1.1 / 5.5 | 1.1 / 4.2 |
@@ -75,9 +78,9 @@ Opcions de la GMM (decisió de l'equip: implementar-les totes i comparar):
 5. **El contorn pesa més que el mètode.** Dilatar la màscara 1 píxel cap al greix intermuscular afegeix ~+17 punts; 2 píxels, ~+30. Erosionar 1 píxel dona ~4 punts d'error mitjà, sobretot als músculs amb greix perifèric. La qualitat de la segmentació (R2) és crítica. Per a Dixon, la secció 5.8 ja preveu erosionar 1 vòxel; per a T1 no hi ha res decidit.
 6. **El biaix en pla sense N4** afegeix poc error amb la configuració recomanada (màxim ~5 punts), perquè Ĩ ja treu el biaix constant de cada tall. Quan el Pol tingui N4, cal tornar-ho a mesurar.
 
-## Proposta D1 per a l'equip (JA-1, JA-8 i JA-11)
+## Justificació de D1 (JA-1, JA-8 i JA-11)
 
-Proposo `metode="gmm2"`, `abast="conjunt"`, `ancorar_greix=True` i `variancia_comuna=True` per al prototip. Prioritzo limitar les falses deteccions quan tot l'estudi és a 0 % i mantenir la cobertura. El canvi dels valors per defecte queda pendent de l'acord D1 i de la configuració de R1.
+La configuració del prototip prioritza limitar les falses deteccions quan tot l'estudi és a 0 % i mantenir la cobertura. La validació amb referències independents continua pendent.
 
 Amb les llavors 0–2, el mètode actual per múscul perd 10 de 48 observacions al 10 % de soroll, 8 per falta de convergència. Quan la intensitat intermuscular és la del múscul en perd 12, 9 per falta de convergència. La taula anterior resumeix només els errors avaluables. L'eina també mostra RMSE, biaix, cobertura, màxim a 0 % i regions afectades per la falta de convergència.
 
@@ -137,7 +140,7 @@ El model compartit encara no té un codi específic per a la no convergència. P
 
 ## Decisions pendents (equip)
 
-1. **Configuració per defecte de la GMM (D1).** Proposta segons els fantomes: `abast="conjunt"`, `ancorar_greix=True`, `variancia_comuna=True`. És una desviació de la lectura literal de [PS] i cal validar-la amb dades reals.
+1. **D1.** Revisar la integració del YAML amb el Joan i comprovar els resultats amb la normalització de producció.
 2. **`focus_min_mm2`**: quin valor? No n'hi ha cap al document.
 3. **T del llindar, radi i C de MidGrey**: verificar abans de fer-los servir com a comparadors (els de la taula són valors de prova).
 4. **Erosió de la màscara en T1** (com la d'1 vòxel de la PDFF a 5.8)?

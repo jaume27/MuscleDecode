@@ -27,3 +27,10 @@ qc:
 fusio:
   z_tol_frac: 0.25                        # PROPOSTA
   motion_threshold_vox: 1.0               # [PS]
+
+# R3 · D1. Paràmetres de fat_t1_tots. focus_min_mm2 es passa a part.
+quantificacio_t1:
+  metode: gmm2                            # [PS 3.3]
+  abast: conjunt                          # PROPOSTA D1
+  ancorar_greix: true                     # PROPOSTA D1
+  variancia_comuna: true                   # PROPOSTA D1
