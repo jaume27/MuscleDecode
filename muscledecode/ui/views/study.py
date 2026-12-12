@@ -17,10 +17,11 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QBrush, QColor
-from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QHBoxLayout, QHeaderView, QLabel,
+from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QFrame, QHBoxLayout, QHeaderView, QLabel,
                                QPushButton, QRadioButton, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout,
                                QWidget)
 
+from muscledecode.ui.theme import mark
 from muscledecode.ui.widgets.display import heat_rgb
 from muscledecode.ui.widgets.slice_viewer import SliceViewer
 
@@ -42,8 +43,7 @@ MOTIUS_GRAU = {
     "DISTRIBUCIO_UNIMODAL": "no es distingeixen bé múscul i greix en aquest múscul",
     "QC_ARTEFACTE": "la qualitat de la imatge no ho permet",
 }
-NOTA_GRAU = ("«n/a» al grau: només es dona grau Mercuri-equivalent quan el % de greix és dins el tram calibrat de "
-             "l'escala, o si no hi ha mesura. Passa el ratolí per sobre per veure'n el motiu.")
+NOTA_GRAU = "Grau n/a · Sense mesura o fora del tram calibrat. Passa el cursor per veure’n el motiu."
 
 
 def _gradient_css() -> str:
@@ -60,7 +60,7 @@ def _fat_brush(pct: Optional[float]) -> Optional[QBrush]:
     if pct is None:
         return None
     r, g, b = (int(c) for c in heat_rgb(np.array([pct / 100.0]))[0])
-    return QBrush(QColor(r, g, b, 120))
+    return QBrush(QColor(r, g, b, 78))
 
 
 class StudyView(QWidget):
@@ -87,6 +87,10 @@ class StudyView(QWidget):
         tl = QVBoxLayout()
         tl.addWidget(self.title)
         tl.addWidget(self.subtitle)
+        logo = QLabel()
+        logo.setPixmap(mark(37))
+        head.addWidget(logo)
+        head.addSpacing(6)
         head.addLayout(tl, 1)
         head.addWidget(self.new_button, 0, Qt.AlignmentFlag.AlignTop)
         head.addWidget(self.expert_button, 0, Qt.AlignmentFlag.AlignTop)
@@ -96,7 +100,15 @@ class StudyView(QWidget):
         self.viewer.set_tool("wl")
         self.viewer.info.hide()                  # el tall ja surt a la cantonada de la imatge
         self.mode_muscles = QRadioButton("Músculs")
-        self.mode_heat = QRadioButton("Heatmap de greix")
+        self.mode_heat = QRadioButton("Mapa de greix")
+        for mode in (self.mode_muscles, self.mode_heat):
+            mode.setStyleSheet("""
+                QRadioButton { background: #1b3047; padding: 6px 12px; border-radius: 6px; color: #b7cddd; }
+                QRadioButton::indicator { width: 0; height: 0; }
+                QRadioButton:checked { background: #174850; color: #8dffed; font-weight: 600; }
+                QRadioButton:hover { background: #255263; }
+                QRadioButton:disabled { color: #7f91a4; }
+            """)
         self.mode_muscles.setChecked(True)
         grp = QButtonGroup(self)
         grp.addButton(self.mode_muscles)
@@ -107,26 +119,30 @@ class StudyView(QWidget):
         lg = QHBoxLayout(self.legend)
         lg.setContentsMargins(0, 0, 0, 0)
         bar = QLabel("")
-        bar.setFixedSize(110, 12)
+        bar.setFixedSize(84, 9)
         bar.setStyleSheet(_gradient_css())
-        lg.addWidget(QLabel("Probabilitat de greix:  0"))
+        lg.addWidget(QLabel("P(greix)   0"))
         lg.addWidget(bar)
         lg.addWidget(QLabel("1"))
         self.legend.setToolTip("Probabilitat de greix de cada vòxel de múscul segons el model de mescla (GMM) en T1")
         self.legend.setVisible(False)
         modes = QHBoxLayout()
-        modes.addWidget(QLabel("Veure:"))
+        modes.setSpacing(5)
         modes.addWidget(self.mode_muscles)
         modes.addWidget(self.mode_heat)
         modes.addSpacing(12)
         modes.addWidget(self.legend)
         modes.addStretch(1)
-        hint = QLabel("Roda del ratolí: canviar de tall · Ctrl + roda: zoom · botó dret: contrast")
-        hint.setStyleSheet("color: palette(mid); font-size: 11px;")
+        self.reset = QPushButton("Vista inicial")
+        self.reset.setToolTip("Restaura el zoom, el contrast i tots els contorns")
+        self.reset.clicked.connect(self._reset_view)
+        modes.addWidget(self.reset)
+        hint = QLabel("Roda · tall      Ctrl + roda · zoom      Botó dret · contrast")
+        hint.setObjectName("muted")
         # Marcar la cuixa (quan no hi ha contorns per múscul): inici, final i «Mesurar la cuixa»
         self.thigh_bar = QWidget()
         self.thigh_bar.setObjectName("thigh")
-        self.thigh_bar.setStyleSheet("#thigh { border: 1px solid #378ADD; border-radius: 8px; }")
+        self.thigh_bar.setStyleSheet("#thigh { border: 1px solid #396880; border-radius: 8px; }")
         tb = QVBoxLayout(self.thigh_bar)
         self.thigh_text = QLabel("")
         self.thigh_text.setWordWrap(True)
@@ -147,9 +163,10 @@ class StudyView(QWidget):
         tb.addWidget(self.thigh_text)
         tb.addLayout(trow)
         self.thigh_bar.hide()
-        left = QWidget()
+        left = QFrame()
+        left.setObjectName("panel")
         ll = QVBoxLayout(left)
-        ll.setContentsMargins(0, 0, 0, 0)
+        ll.setContentsMargins(12, 12, 12, 12)
         ll.addLayout(modes)
         ll.addWidget(self.viewer, 1)
         ll.addWidget(hint)
@@ -159,6 +176,9 @@ class StudyView(QWidget):
         self.table_title = QLabel("Resultats per múscul")
         self.table_title.setStyleSheet("font-size: 15px; font-weight: 600;")
         self.table = QTableWidget(0, len(COLUMNES))
+        self.table.setAlternatingRowColors(True)
+        self.table.setShowGrid(False)
+        self.table.verticalHeader().setDefaultSectionSize(29)
         self.table.setHorizontalHeaderLabels(list(COLUMNES))
         for c, tip in enumerate(AJUDA):
             self.table.horizontalHeaderItem(c).setToolTip(tip)
@@ -172,19 +192,21 @@ class StudyView(QWidget):
         self.summary.setWordWrap(True)
         self.grade_note = QLabel(NOTA_GRAU)
         self.grade_note.setWordWrap(True)
-        self.grade_note.setStyleSheet("color: palette(mid); font-size: 11px;")
+        self.grade_note.setStyleSheet("color: palette(mid); font-size: 12px;")
         self.grade_note.hide()
         self.plot = pg.PlotWidget()
-        fons = self.palette().color(self.backgroundRole())
-        text = self.palette().color(self.foregroundRole())
+        fons = QColor("#121f31")
+        text = QColor("#abc0d6")
         self.plot.setBackground(fons)
         for ax in ("left", "bottom"):
             self.plot.getAxis(ax).setPen(pg.mkPen(text))
             self.plot.getAxis(ax).setTextPen(pg.mkPen(text))
-        self.plot.setMinimumHeight(170)
+        self.plot.setMinimumHeight(132)
+        self.plot.hideButtons()
+        self.plot.setMenuEnabled(False)
         self.plot.setLabel("left", "% greix")
-        self.plot.setLabel("bottom", "Tall (de dalt a baix)")
-        self.plot.addLegend(offset=(10, 5), labelTextColor=text)
+        self.plot.getAxis("bottom").setStyle(autoExpandTextSpace=False)
+        self.plot.getAxis("bottom").enableAutoSIPrefix(False)
         self.plot.showGrid(x=False, y=True, alpha=0.2)
         self.plot.setYRange(0, 100, padding=0.02)
         self.plot.setMouseEnabled(x=False, y=False)
@@ -194,21 +216,38 @@ class StudyView(QWidget):
         self.plot.scene().sigMouseClicked.connect(self._plot_clicked)
         self.viewer.sliceChanged.connect(self._mark_slice)
         self._talls: np.ndarray = np.array([], dtype=int)
-        right = QWidget()
+        right = QFrame()
+        right.setObjectName("panel")
         rl = QVBoxLayout(right)
-        rl.setContentsMargins(0, 0, 0, 0)
-        rl.addWidget(self.table_title)
+        rl.setContentsMargins(14, 12, 14, 10)
+        self.all_rows = QPushButton("Mostra-ho tot")
+        self.all_rows.setToolTip("Torna a mostrar totes les regions de la imatge")
+        self.all_rows.clicked.connect(self.table.clearSelection)
+        self.all_rows.setEnabled(False)
+        row = QHBoxLayout()
+        row.addWidget(self.table_title, 1)
+        row.addWidget(self.all_rows)
+        rl.addLayout(row)
         rl.addWidget(self.table, 3)
         rl.addWidget(self.grade_note)
+        self.summary.setStyleSheet("color: #cfdfed; font-weight: 600;")
         rl.addWidget(self.summary)
-        self.plot_title = QLabel("Greix al llarg de la cuixa")
-        rl.addWidget(self.plot_title)
+        self.plot_title = QLabel("Greix T1 per tall")
+        self.plot_title.setStyleSheet("font-size: 15px; font-weight: 600;")
+        self.readout = QLabel()
+        self.readout.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        chart = QHBoxLayout()
+        chart.addWidget(self.plot_title)
+        chart.addWidget(self.readout, 1)
+        rl.addLayout(chart)
         rl.addWidget(self.plot, 2)
 
         split = QSplitter()
+        split.setHandleWidth(10)
+        split.setChildrenCollapsible(False)
         split.addWidget(left)
         split.addWidget(right)
-        split.setSizes([700, 640])
+        split.setSizes([660, 720])
 
         # --- informe -----------------------------------------------------------------------------
         self.status = QLabel("")
@@ -217,15 +256,15 @@ class StudyView(QWidget):
         self.open_button = QPushButton("Obrir el PDF")
         self.open_button.clicked.connect(self.openSavedRequested.emit)
         self.open_button.hide()
-        self.download_button = QPushButton("✓  Validar i descarregar l'informe PDF")
-        self.download_button.setMinimumHeight(46)
-        self.download_button.setStyleSheet(
-            "QPushButton { background: #378ADD; color: white; font-size: 15px; font-weight: 600;"
-            " border-radius: 8px; padding: 0 26px; } QPushButton:hover { background: #185FA5; }"
-            " QPushButton:disabled { background: #4a5058; color: #a0a6ac; }")
+        self.download_button = QPushButton("Valida i desa el PDF")
+        self.download_button.setObjectName("primary")
+        self.download_button.setMinimumHeight(42)
         self.download_button.clicked.connect(self.downloadRequested.emit)
         # Cal confirmar la revisió abans de validar: el botó no accepta res sense aquesta marca
         self.reviewed_check = QCheckBox("He revisat la imatge i els contorns tall a tall")
+        self.reviewed_check.setStyleSheet("QCheckBox { spacing: 8px; padding: 6px; border: 1px solid #405971;"
+                                         " border-radius: 6px; background: #192d41; }"
+                                         "QCheckBox:checked { border-color: #42cfbf; }")
         self.reviewed_check.setToolTip("Passa pels talls amb la roda del ratolí i clica cada múscul de la taula")
         self.reviewed_check.toggled.connect(lambda _on: self._update_download())
         self.reviewed_check.hide()
@@ -237,6 +276,8 @@ class StudyView(QWidget):
         foot.addWidget(self.download_button)
 
         lay = QVBoxLayout(self)
+        lay.setContentsMargins(16, 10, 16, 9)
+        lay.setSpacing(10)
         lay.addLayout(head)
         lay.addWidget(split, 1)
         lay.addLayout(foot)
@@ -282,6 +323,7 @@ class StudyView(QWidget):
                          needs_review: bool = False) -> None:
         """``needs_review``: queden propostes per acceptar; el botó espera la marca «He revisat…»."""
         self.status.setText(text)
+        self.download_button.setText("Valida i desa el PDF" if needs_review else "Desa el PDF")
         self._can_download = can_download
         self.reviewed_check.setVisible(needs_review and can_download)
         self.open_button.setVisible(saved)
@@ -297,6 +339,10 @@ class StudyView(QWidget):
 
     def clear(self) -> None:
         self.viewer.clear()
+        self._profile = None
+        self._rows.clear()
+        self._masks.clear()
+        self._heat = None
         self.table.setRowCount(0)
         self.plot.clear()
         self._talls = np.array([], dtype=int)
@@ -306,6 +352,10 @@ class StudyView(QWidget):
         self.set_report_state("", can_download=False)
 
     # --- intern -------------------------------------------------------------------------------------
+    def _reset_view(self) -> None:
+        self.table.clearSelection()
+        self.viewer.reset_view()
+
     def _apply_mode(self) -> None:
         heat = self.mode_heat.isChecked() and self._heat is not None
         self.viewer.set_heatmap(self._heat if heat else None)
@@ -320,6 +370,7 @@ class StudyView(QWidget):
         return int(np.argmax(area)) if np.any(area) else None
 
     def _fill_table(self, resum) -> None:
+        self.table.clearSelection()
         self.table.blockSignals(True)
         self._rows = list(resum.files) if resum is not None else []
         self.table.setRowCount(len(self._rows))
@@ -342,6 +393,11 @@ class StudyView(QWidget):
                 it = QTableWidgetItem(text)
                 if c:
                     it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                if not c:
+                    it.setToolTip(f.nom)
+                if c in (1, 2) and tip == "sense contorn":
+                    it.setText("Absent")
+                    it.setForeground(QBrush(QColor("#ffc984")))
                 if brush is not None:
                     it.setBackground(brush)
                 if tip:
@@ -382,6 +438,8 @@ class StudyView(QWidget):
     def _fill_plot(self, perfil) -> None:
         self.plot.clear()
         self.plot.setYRange(0, 100, padding=0.02)
+        self._profile = perfil
+        self.readout.clear()
         self.plot.setVisible(perfil is not None)
         self.plot_title.setVisible(perfil is not None)
         self._talls = np.array([], dtype=int)
@@ -392,10 +450,15 @@ class StudyView(QWidget):
         x = np.asarray(talls) + 1
         self.plot.addItem(self.slice_line)
         self._mark_slice(self.viewer.current_slice)
-        self.plot.plot(x, d, pen=pg.mkPen(COLOR_D, width=2), symbol="o", symbolSize=5,
-                       symbolBrush=COLOR_D, name="Dreta", connect="finite")
-        self.plot.plot(x, e, pen=pg.mkPen(COLOR_E, width=2), symbol="o", symbolSize=5,
-                       symbolBrush=COLOR_E, name="Esquerra", connect="finite")
+        # Un salt de tall és un buit de dades, no un segment a interpolar.
+        gaps = np.where(np.diff(x) > 1)[0] + 1
+        for vals, color, symbol in ((d, COLOR_D, "o"), (e, COLOR_E, "s")):
+            style = Qt.PenStyle.SolidLine if symbol == "o" else Qt.PenStyle.DashLine
+            self.plot.plot(np.insert(x.astype(float), gaps, np.nan),
+                           np.insert(np.asarray(vals, dtype=float), gaps, np.nan),
+                           pen=pg.mkPen(color, width=2, style=style), symbol=symbol, symbolSize=5,
+                           symbolPen=color, symbolBrush=color, connect="finite")
+        self.plot.setXRange(0.6, max(x[-1], self.viewer.slider.maximum() + 1) + 0.4, padding=0)
 
     def _absent_row(self, r: int, f) -> None:
         """Múscul esperat i no trobat: gris, en cursiva i sense dades."""
@@ -413,6 +476,13 @@ class StudyView(QWidget):
     def _mark_slice(self, k: int) -> None:
         if self._talls.size:
             self.slice_line.setPos(int(k) + 1)
+            idx = np.flatnonzero(self._talls == k)
+            values = []
+            for series, side, color in zip(self._profile[1:], ("Dreta", "Esquerra"), (COLOR_D, COLOR_E)):
+                value = series[idx[0]] if idx.size else np.nan
+                pct = _coma(value) + " %" if np.isfinite(value) else "—"
+                values.append(f"<span style='color:{color}'>{side} <b>{pct}</b></span>")
+            self.readout.setText(f"Tall {k + 1} &nbsp; · &nbsp; " + " &nbsp; ".join(values))
 
     def _plot_clicked(self, ev) -> None:
         if not self._talls.size or not self.plot.sceneBoundingRect().contains(ev.scenePos()):
@@ -421,6 +491,7 @@ class StudyView(QWidget):
         self.viewer.set_slice(int(self._talls[np.argmin(np.abs(self._talls - x))]))
 
     def _row_selected(self) -> None:
+        self.all_rows.setEnabled(bool(self.table.selectedIndexes()))
         self._show_selected(move=True)
 
     def _show_selected(self, move: bool) -> None:

@@ -261,17 +261,14 @@ class AppWindow(QMainWindow):
         r = s.resultat or {}
         model = any(getattr(m, "font", None) == "preentrenat" for m in s.masks.values())
         if resum.ruta == "muscular" and model:
-            n = len(resum.files) - len(resum.no_trobats)
-            sub = (f"{n} músculs mesurats a les dues cuixes. Contorns automàtics de MuscleMap: "
-                   "revisa'ls a la imatge abans de validar.")
+            sub = f"MuscleMap · {resum.bilaterals} músculs amb contorns bilaterals. Revisa els contorns."
             if resum.no_trobats:
                 sub += f" No ha trobat {len(resum.no_trobats)} músculs (en gris a la taula)."
             seg = next((st for st in s.analisi if st.get("pas") == "segmentacio"), {})
             if "ATENCIÓ" in (seg.get("detall") or ""):
-                sub = (f"ATENCIÓ: MuscleMap només ha trobat {len(s.masks)} músculs. Comprova que la imatge sigui "
-                       "una cuixa en T1 abans de fer-ne l'informe.")
+                sub = f"ATENCIÓ · Només {len(s.masks)} contorns. Comprova la sèrie T1 de cuixa. " + sub
         elif resum.ruta == "muscular":
-            sub = f"{len(resum.files)} músculs mesurats a les dues cuixes (contorns d'experts)."
+            sub = f"{resum.bilaterals} músculs amb contorns bilaterals · contorns d'experts."
         elif resum.ruta == "compartiments":
             sub = ("Sense contorns de cada múscul: es mesuren els compartiments anterior, medial i posterior "
                    "de cada cuixa (proposta automàtica).")
@@ -285,9 +282,12 @@ class AppWindow(QMainWindow):
             else:
                 sub = (f"L'anàlisi no ha pogut mesurar els músculs ({r.get('pas') or r.get('estat') or '—'}: "
                        f"{r.get('motiu') or 'vegeu el mode expert'}).")
-        if s.sintetic:
-            sub += "  ·  ESTUDI SINTÈTIC (fantoma de prova)"
-        self.study.set_study(title=f"Pacient {s.study.id_pseudonim}", subtitle=sub, volume=volum_base(s),
+        if resum.unilaterals:
+            sub += " Falta contorn a " + ", ".join(resum.unilaterals) + "."
+        if resum.ruta == "compartiments" and s.font_contorns == "musclemap":
+            sub = "MuscleMap sense contorns útils. " + sub
+        title = ("Estudi sintètic" if s.sintetic else "Estudi") + f"   /   {s.study.id_pseudonim}"
+        self.study.set_study(title=title, subtitle=sub, volume=volum_base(s),
                              masks=mascares_estudi(s), heat=mapa_greix(s), resum=resum, perfil=perfil_greix(s))
         self._thigh_bounds = [None, None]
         self._refresh_thigh()
@@ -303,9 +303,8 @@ class AppWindow(QMainWindow):
         p = s.compartiments
         if a is None and b is None:
             if p is not None:
-                text = (f"Cuixa: talls {p.first + 1} a {p.last + 1} (proposta automàtica). Si no és correcte, "
-                        "ves al primer tall de cuixa, prem «Aquí comença la cuixa», ves a l'últim i prem "
-                        "«Aquí acaba la cuixa».")
+                text = (f"Cuixa · talls {p.first + 1} a {p.last + 1} (proposta automàtica). "
+                        "Per ajustar-la, marca els dos extrems i torna a mesurar.")
             else:
                 text = ("1. Amb la roda del ratolí, ves al primer tall de cuixa (just sota el maluc) i prem "
                         "«Aquí comença la cuixa».  2. Ves a l'últim tall (just sobre el genoll) i prem «Aquí acaba "
@@ -356,20 +355,20 @@ class AppWindow(QMainWindow):
             self.study.set_report_state("Exportació desactivada per als casos clínics fins que l'organització "
                                         "l'autoritzi (informe.exportacio_autoritzada).", can_download=False)
         elif p.last_saved is not None:
-            self.study.set_report_state(f"Informe desat: {p.last_saved.name}", can_download=True, saved=True)
+            self.study.set_report_state("Informe desat", can_download=True, saved=True)
         elif resum.pendents:
             auto = (f" Els contorns de {resum.automatics} músculs són automàtics (MuscleMap)."
                     if resum.automatics else "")
             self.study.set_report_state(
-                f"Revisa la imatge tall a tall i la taula.{auto} En validar, acceptes les {resum.pendents} propostes "
-                "automàtiques amb les teves inicials i es fa l'informe. Per decidir-les una a una, «Mode expert».",
+                f"En validar, acceptes {resum.pendents} propostes amb les teves inicials.{auto} "
+                "Pots revisar-les una a una al mode expert.",
                 can_download=True, needs_review=True)
         else:
             self.study.set_report_state("Revisió feta: ja pots descarregar l'informe.", can_download=True)
 
     def download_report(self) -> None:
         p, s = self.presenter, self.session
-        if p.busy or not s.is_open:
+        if p.busy or not s.is_open or not SaveFinalReport(s, self.bus, p.config).export_allowed():
             return
         if p._ensure_user() is None:
             self.statusBar().showMessage("Cal posar les teves inicials per fer l'informe")
@@ -383,6 +382,8 @@ class AppWindow(QMainWindow):
             detalls = []
             if resum.automatics:
                 detalls.append(f"· Els contorns de {resum.automatics} músculs són automàtics (MuscleMap).")
+            if resum.unilaterals:
+                detalls.append("· Contorns absents per costat: " + ", ".join(resum.unilaterals) + ".")
             if resum.no_trobats:
                 detalls.append(f"· MuscleMap no ha trobat {len(resum.no_trobats)} músculs: "
                                + ", ".join(resum.no_trobats) + ".")

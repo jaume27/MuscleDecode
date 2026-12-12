@@ -92,6 +92,9 @@ def test_folder_goes_straight_to_the_study_and_downloads_the_pdf(qapp, win, tmp_
     win.study.mode_heat.setChecked(True)
     win.study.table.selectRow(0)
     assert win.study.selected_row().nom == resum.files[0].nom
+    assert win.study.all_rows.isEnabled()
+    win.study.all_rows.click()
+    assert win.study.selected_row() is None
     assert not resum.no_trobats and resum.automatics == 0          # contorns d'experts
     assert "contorns d'experts" in win.study.subtitle.text()
     # Sense la marca de revisió, el botó no valida res
@@ -110,7 +113,7 @@ def test_folder_goes_straight_to_the_study_and_downloads_the_pdf(qapp, win, tmp_
     assert win.stack.currentWidget() is win.welcome and not s.is_open
 
 
-def test_compartments_study_has_no_heatmap_but_downloads(qapp, win, tmp_path):
+def test_compartments_study_has_heatmap_and_downloads(qapp, win, tmp_path):
     p = win.presenter
     p.ask_user = lambda: "jtv"
     p.ask_confirm = lambda q: True
@@ -235,6 +238,7 @@ def test_talls_grafica_i_barra_d_estat(qapp, win):
     v.viewer.set_slice(4)
     qapp.processEvents()
     assert v.slice_line.value() == 5                               # la gràfica marca el tall que es veu
+    assert "Tall 5" in v.readout.text()
     assert "tall 5/" in win.viewer_status.text()                   # la barra d'estat diu el mateix tall
     assert not v.viewer.info.isVisibleTo(v)                        # sense el número repetit sota la imatge
     win.show_welcome()
@@ -269,3 +273,34 @@ def test_pas_de_l_analisi_en_text_per_al_metge():
     assert text_pas("segmentacio", "MuscleMap, tall 3 de 8") == "Trobant els músculs · MuscleMap, tall 3 de 8"
     assert text_pas("observacions", "en_curs") == "Mesurant el greix de cada múscul…"
     assert text_pas("observacions", "pendent") == "Mesurant el greix de cada múscul: queda pendent"
+
+
+def test_unilateral_missing_side_is_visible(qapp, win):
+    win._open_ref(build_refs(None, True)[0])
+    _wait(qapp, win)
+    s = win.session
+    row = resum_estudi(s).files[0]
+    del s.regions[row.e.id_regio]
+    del s.masks[row.e.id_regio]
+    for rid, m in list(s.masks.items()):
+        s.masks[rid] = dataclasses.replace(m, font="preentrenat")
+    result = resum_estudi(s)
+    assert result.unilaterals == (f"{row.nom} (E)",)
+    assert result.bilaterals == result.automatics - 1
+    win.refresh_study()
+    assert result.unilaterals[0] in win.study.subtitle.text()
+    assert win.study.table.item(0, 2).text() == "Absent"
+    assert win.study.table.item(0, 3).text() == "—"
+
+
+def test_compartments_hide_inconsistent_heatmap_slices(qapp, win):
+    win._open_ref(build_refs(None, True, compartiments=True)[-1])
+    _wait(qapp, win)
+    s = win.session
+    p = s.compartiments
+    rid, g = next(iter(p.c2.greix.items()))
+    k = next(k for k, pct in g.percentatge_per_tall.items() if pct is not None)
+    m = p.masks[rid].data[k]
+    assert np.isfinite(mapa_greix(s)[k][m]).any()
+    g.percentatge_per_tall[k] = None
+    assert not np.isfinite(mapa_greix(s)[k][m]).any()

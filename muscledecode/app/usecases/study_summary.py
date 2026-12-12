@@ -64,6 +64,16 @@ class ResumEstudi:
         return tuple(f.nom for f in self.files if not f.trobat)
 
     @property
+    def unilaterals(self) -> tuple[str, ...]:
+        """Noms i costat absent, sense duplicar els músculs absents de tots dos costats."""
+        return tuple(f"{f.nom} ({'D' if f.d.id_regio is None else 'E'})" for f in self.files
+                     if f.trobat and (f.d.id_regio is None) != (f.e.id_regio is None))
+
+    @property
+    def bilaterals(self) -> int:
+        return sum(f.trobat and f.d.id_regio is not None and f.e.id_regio is not None for f in self.files)
+
+    @property
     def mitjana(self) -> tuple[Optional[float], Optional[float]]:
         out = []
         for side in ("d", "e"):
@@ -197,7 +207,7 @@ def mapa_greix(s: Session) -> Optional[np.ndarray]:
     if base is None or not mapes:
         return None
     out = np.full(base.data.shape, np.nan, dtype=np.float32)
-    for res in mapes.values():
+    for rid, res in mapes.items():
         pg, ret = getattr(res, "prob_greix", None), getattr(res, "retall", None)
         if pg is None or ret is None:
             continue
@@ -205,6 +215,19 @@ def mapa_greix(s: Session) -> Optional[np.ndarray]:
         if dst.shape != pg.shape:
             continue
         ok = np.isfinite(pg)
+        if _ruta(s) == "compartiments":
+            # El mapa de previsualització es calcula a part de C2. Només mostra els
+            # talls avaluables que reprodueixen la cobertura i la fracció publicades.
+            c2 = s.compartiments.c2
+            g = c2.greix.get(rid) if c2 is not None else None
+            if g is None:
+                continue
+            for i, k in enumerate(range(*ret[0].indices(out.shape[0]))):
+                pct = g.percentatge_per_tall.get(k)
+                n = int(ok[i].sum())
+                if (pct is None or not n or n != g.voxels_per_tall.get(k)
+                        or not np.isclose(100 * np.count_nonzero(pg[i][ok[i]] > LLINDAR_GREIX) / n, pct)):
+                    ok[i] = False
         dst[ok] = pg[ok]
     return out if np.isfinite(out).any() else None
 
