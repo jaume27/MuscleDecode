@@ -22,6 +22,7 @@ MODEL = ROOT / "muscledecode" / "model"
 STDLIB = set(sys.stdlib_module_names)
 ALLOWED_THIRD_PARTY = {"numpy"}
 ONLY_IN_VALIDATE = {"jsonschema"}
+VALIDATION_MODULES = {"validate.py", "validate_compartments.py"}  # JR-10: validador del contracte C2
 
 
 def _top_imports(path: Path) -> set[str]:
@@ -40,7 +41,7 @@ def test_model_nomes_depen_de_stdlib_numpy_i_jsonschema_a_validate():
     assert files, "no s'ha trobat cap fitxer de model"
     for f in files:
         extra = _top_imports(f) - STDLIB - ALLOWED_THIRD_PARTY
-        if f.name == "validate.py":
+        if f.name in VALIDATION_MODULES:
             extra -= ONLY_IN_VALIDATE
         assert not extra, f"{f.relative_to(ROOT)} importa {sorted(extra)}"
 
