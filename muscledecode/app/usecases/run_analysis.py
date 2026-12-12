@@ -310,7 +310,8 @@ class RunAnalysis:
         try:
             params = self.config.section("quantificacio_t1")
             params.update(self.config.section("quantificacio"))
-            demo = s.sintetic and "focus_min_mm2" not in params
+            # Els fantomes fan servir el valor de demo (aïllat), encara que hi hagi el de Q2
+            demo = s.sintetic and "focus_min_mm2" in self.config.section("demo")
             if demo:
                 params.update(self.config.section("demo"))
         except ConfigError as exc:
