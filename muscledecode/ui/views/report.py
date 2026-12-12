@@ -13,6 +13,19 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QTextBrowser, QV
 
 from muscledecode.ui.report_pdf import make_document
 
+GUIA = (
+    "<div style='font-family:Segoe UI,Arial;color:#3a4249;margin:40px'>"
+    "<h2 style='color:#185FA5'>L'informe apareixerà aquí</h2>"
+    "<p>Quan la revisió estigui completa, aquí veuràs el mateix document que es desarà en PDF.</p>"
+    "<ol style='line-height:170%'>"
+    "<li>Obre la <b>carpeta DICOM del pacient</b> (pantalla d'inici o «Obrir una altra carpeta…»).</li>"
+    "<li>L'<b>anàlisi</b> es fa sola: lectura, qualitat, fusió i contorns.</li>"
+    "<li>Al <b>Visor</b>, revisa les propostes: pestanya «Troballes» o, si no hi ha contorns de cada "
+    "múscul, pestanya «Compartiments» (acceptar, rebutjar o no avaluable).</li>"
+    "<li>Torna aquí i prem <b>«Desar informe PDF…»</b>: tu tries la carpeta on es desa.</li>"
+    "</ol><p style='color:#6b747c'>Res no es desa sense que ho demanis.</p></div>"
+)
+
 
 class ReportView(QWidget):
     saveRequested = Signal()
@@ -52,9 +65,13 @@ class ReportView(QWidget):
         self.save_button.setVisible(can_save)
         self.open_button.setVisible(saved)
 
+    def set_pending_label(self, text: str) -> None:
+        self.pending_button.setText(text)
+
     def set_preview(self, html: Optional[str], image_rgb: Optional[np.ndarray] = None) -> None:
         if not html:
-            self.preview.clear()
+            self._doc = None
+            self.preview.setHtml(GUIA)
             return
         self._doc = make_document(html, image_rgb)        # es guarda: el QTextBrowser no se'n fa amo
         self.preview.setDocument(self._doc)

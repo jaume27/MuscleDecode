@@ -115,7 +115,7 @@ class ReviewView(QWidget):
         cl.setSpacing(2)
         cl.addWidget(self.toolbar)
         cl.addWidget(self.grid, 1)
-        split = QSplitter()
+        split = self.split = QSplitter()
         split.addWidget(self.series)
         split.addWidget(centre)
         split.addWidget(self.side_tabs)

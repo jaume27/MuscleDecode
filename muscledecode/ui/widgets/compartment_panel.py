@@ -18,13 +18,24 @@ from PySide6.QtWidgets import (QAbstractItemView, QGridLayout, QHBoxLayout, QLab
 
 from muscledecode.ui.widgets.display import _coma
 
-COLUMNES = ("Regió", "Revisió", "Cobertura", "Àrea màx. (mm²)", "Àrea mitjana (mm²)", "Volum (cm³)",
-            "Greix T1 (%)", "D/E")
+COLUMNES = ("Regió", "Revisió", "Cobertura", "Àrea màx.\nmm²", "Àrea mitj.\nmm²", "Volum\ncm³",
+            "Greix T1\n%", "Dreta − esquerra")
+AJUDA_COLUMNES = (
+    "Compartiment i costat del pacient",
+    "Decisió del metge sobre aquesta versió dels contorns",
+    "Talls amb mesura vàlida / talls de l'interval de cuixa",
+    "Àrea més gran d'un tall (mm²)",
+    "Mitjana de les àrees dels talls vàlids (mm²)",
+    "Volum de l'interval (cm³): només si l'interval és continu i complet",
+    "Proporció de l'àrea amb senyal de greix en T1 (%). No és PDFF",
+    "Diferència entre la dreta i l'esquerra del mateix compartiment (volum i greix)",
+)
+COLORS_ESTAT = {"pendent": "#E0A030", "acceptada": "#4CAF6A", "rebutjada": "#E05A4F", "no_avaluable": "#8A939B"}
 _MESURES = (("area_maxima", 1), ("area_mitjana", 1), ("volum_interval", 2), ("greix_t1", 1))
 _ESTATS = {"pendent": "pendent", "acceptada": "acceptada", "rebutjada": "rebutjada",
            "no_avaluable": "no avaluable"}
 MOTIUS = {
-    "SENSE_CONTORN": "sense contorn", "SENSE_FONS": "sense fons", "SENSE_GREIX_SUBCUTANI": "sense greix subcutani",
+    "SENSE_CONTORN": "talls sense contorn", "SENSE_FONS": "sense fons", "SENSE_GREIX_SUBCUTANI": "sense greix subcutani",
     "CONTRAST_INVALID": "contrast insuficient", "FORA_INTERVAL": "fora de l'interval",
     "EXCLUSIO_QC": "exclòs pel QC", "VOLUM_NO_PERMES": "interval no continu", "COSTAT_ABSENT": "costat absent",
 }
@@ -86,6 +97,7 @@ class CompartmentPanel(QWidget):
     cancelRequested = Signal()
     deleteRequested = Signal(str)
     undoRequested = Signal()
+    goToReportRequested = Signal()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -93,6 +105,9 @@ class CompartmentPanel(QWidget):
         self.info.setWordWrap(True)
         self.table = QTableWidget(0, len(COLUMNES))
         self.table.setHorizontalHeaderLabels(list(COLUMNES))
+        for c, tip in enumerate(AJUDA_COLUMNES):
+            self.table.horizontalHeaderItem(c).setToolTip(tip)
+        self.table.setAlternatingRowColors(True)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
@@ -129,6 +144,16 @@ class CompartmentPanel(QWidget):
             ed.addWidget(b, i // 3, i % 3)
         self.edit_info = QLabel("")
         self.edit_info.setWordWrap(True)
+        self.next_step = QLabel("")
+        self.next_step.setWordWrap(True)
+        self.report_button = QPushButton("Anar a l'informe")
+        self.report_button.setStyleSheet("QPushButton { background: #378ADD; color: white; font-weight: 600;"
+                                         " border-radius: 6px; padding: 5px 14px; }")
+        self.report_button.clicked.connect(self.goToReportRequested.emit)
+        self.report_button.hide()
+        nxt = QHBoxLayout()
+        nxt.addWidget(self.next_step, 1)
+        nxt.addWidget(self.report_button)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -139,6 +164,7 @@ class CompartmentPanel(QWidget):
         lay.addWidget(QLabel("Corregir contorns:"))
         lay.addLayout(ed)
         lay.addWidget(self.edit_info)
+        lay.addLayout(nxt)
         self._rids: list[str] = []
         self._preview = None
         self.drawing = False
@@ -170,12 +196,30 @@ class CompartmentPanel(QWidget):
             for c, text in enumerate(cells):
                 it = QTableWidgetItem(text)
                 it.setData(Qt.ItemDataRole.UserRole, rid)
+                if c == 1:
+                    st = statuses.get(rid, "pendent")
+                    from PySide6.QtGui import QBrush, QColor
+                    it.setForeground(QBrush(QColor(COLORS_ESTAT.get(st, "#c0c6cc"))))
+                    f = it.font()
+                    f.setBold(st == "pendent")
+                    it.setFont(f)
                 if text.startswith("n/a"):
                     it.setToolTip("No avaluable: " + text[5:-1] if "(" in text else "No avaluable")
                 self.table.setItem(r, c, it)
             if rid in sel:
                 self.table.selectRow(r)
         self.table.resizeColumnsToContents()
+        pend_n = sum(1 for rid in self._rids if statuses.get(rid, "pendent") == "pendent")
+        done = preview is not None and preview.c2 is not None and self._rids and pend_n == 0
+        self.report_button.setVisible(bool(done))
+        if preview is None:
+            self.next_step.setText("")
+        elif done:
+            self.next_step.setText("<b>Revisió completa.</b> Ja pots veure i desar l'informe PDF.")
+        else:
+            self.next_step.setText(f"<b>Pas següent:</b> revisa les {pend_n} regions pendents. Clica una fila per "
+                                   "veure-la al visor; selecciona-les i prem «Acceptar», «Rebutjar» o "
+                                   "«No avaluable». Si un contorn no és bo, corregeix-lo abans d'acceptar.")
         if preview is None:
             self.info.setText("Segmenta les cuixes per veure les mesures per compartiment.")
         elif preview.c2_error:

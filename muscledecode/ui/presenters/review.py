@@ -98,6 +98,7 @@ class ReviewPresenter(QObject):
         cp.cancelRequested.connect(self.cancel_drawing)
         cp.deleteRequested.connect(self.delete_contour)
         cp.undoRequested.connect(self.undo_contour)
+        cp.goToReportRequested.connect(lambda: review.tabs.setCurrentWidget(review.report))
         self._draw_region: Optional[str] = None
         self._draft = None
         for v in review.grid.viewers:
@@ -262,7 +263,16 @@ class ReviewPresenter(QObject):
         rv = ReviewCompartments(s)
         cp.set_result(p, {rid: rv.status(rid) for rid in rv.regions()}, CorrectThighContour(s).can_undo())
         if p is not None and s.fingerprint is None:
+            first = self.review.pending_target != "compartiments"
             self.review.pending_target = "compartiments"
+            self.review.report.set_pending_label("Anar als compartiments pendents")
+            if first:                      # via de compartiments: la taula és la feina del metge
+                self.review.side_tabs.setCurrentWidget(cp)
+                total = sum(self.review.split.sizes()) or 1200
+                self.review.split.setSizes([150, max(400, total - 150 - 520), 520])
+        else:
+            self.review.pending_target = "troballes"
+            self.review.report.set_pending_label("Anar a les troballes pendents")
 
     def _show_source(self) -> bool:
         p = self.session.compartiments
@@ -575,7 +585,13 @@ class ReviewPresenter(QObject):
         if SegmentThighs(s).available():
             self.review.tabs.setCurrentIndex(0)
             self._focus_preview()
-        self.statusChanged.emit(f"Anàlisi: {r.get('estat', 'acabada')}")
+        if s.fingerprint is None and s.compartiments is not None:
+            self.statusChanged.emit("Anàlisi feta: sense contorns de cada múscul, es proposen els compartiments "
+                                    "de cuixa. Revisa'ls a la pestanya «Compartiments».")
+        elif r.get("estat") == "completa":
+            self.statusChanged.emit(f"Anàlisi completa: {len(s.findings)} troballes per revisar a «Troballes».")
+        else:
+            self.statusChanged.emit(f"Anàlisi: {r.get('estat', 'acabada')}")
 
     def _on_error(self, codi: str, missatge: str) -> None:
         if not self.session.is_open:
