@@ -57,7 +57,8 @@ def test_model_incomplet_falla_fort():
         spec = importlib.util.spec_from_file_location("stub_prova", "tools/synthetic/_model_stub.py")
         s = importlib.util.module_from_spec(spec); sys.modules["stub_prova"] = s
         spec.loader.exec_module(s)                      # sense carregar tools.synthetic
-        for nom in ("Geometry", "SeriesInfo", "ImageVolume", "MuscleId", "MuscleMask", "SequenceClass", "Estat"):
+        for nom in ("Geometry", "SeriesInfo", "ImageVolume", "Study", "MuscleId", "MuscleMask", "SequenceClass",
+                    "Estat"):
             setattr(mod, nom, getattr(s, nom))               # falten MotiuNoAvaluable i Mesura
         pkg.types = mod
         sys.modules["muscledecode.model"] = pkg
@@ -85,8 +86,8 @@ def test_model_complet_es_fa_servir():
         spec = importlib.util.spec_from_file_location("stub_prova", "tools/synthetic/_model_stub.py")
         s = importlib.util.module_from_spec(spec); sys.modules["stub_prova"] = s
         spec.loader.exec_module(s)                      # sense carregar tools.synthetic
-        for nom in ("Geometry", "SeriesInfo", "ImageVolume", "MuscleId", "MuscleMask", "SequenceClass", "Estat",
-                    "MotiuNoAvaluable", "Mesura"):
+        for nom in ("Geometry", "SeriesInfo", "ImageVolume", "Study", "MuscleId", "MuscleMask", "SequenceClass",
+                    "Estat", "MotiuNoAvaluable", "Mesura"):
             setattr(mod, nom, getattr(s, nom))
         pkg.types = mod
         sys.modules["muscledecode.model"] = pkg

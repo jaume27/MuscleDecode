@@ -75,6 +75,13 @@ class ImageVolume:
     transformacions: list[str] = field(default_factory=list)
 
 
+@dataclass
+class Study:
+    id_pseudonim: str               # mai un identificador real
+    edat_anys: Optional[float]
+    series: list[SeriesInfo]
+
+
 @dataclass(frozen=True)
 class MuscleId:
     estacio: Estacio

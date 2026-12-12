@@ -22,7 +22,8 @@ for f in $files; do
         *.dcm|*.dicom|*.ima) reason="extensió DICOM" ;;
         *.nii|*.nii.gz|*.mgz|*.nrrd|*.mha|*.mhd) reason="volum mèdic" ;;
         *.pth|*.pt|*.ckpt|*.onnx|*.safetensors) reason="pesos de model" ;;
-        informació/casos/*|*/informació/casos/*|informacio/casos/*|*/informacio/casos/*) reason="carpeta de casos" ;;
+        # «informaci*»: `tr` no passa «Ó» a minúscula (treballa per octets), i la carpeta real és INFORMACIÓ
+        informaci*/casos/*|*/informaci*/casos/*) reason="carpeta de casos" ;;
     esac
     if [ -z "$reason" ]; then
         # DICOM sense extensió (les exportacions reals no en porten): «DICM» a l'octet 128

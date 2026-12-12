@@ -11,7 +11,7 @@ i s'esborren aquest fitxer i `_model_stub.py`.
 """
 from __future__ import annotations
 
-NOMS = ("Geometry", "SeriesInfo", "ImageVolume", "MuscleId", "MuscleMask", "SequenceClass",
+NOMS = ("Geometry", "SeriesInfo", "ImageVolume", "Study", "MuscleId", "MuscleMask", "SequenceClass",
         "Estat", "MotiuNoAvaluable", "Mesura")
 
 try:
@@ -29,7 +29,7 @@ else:
             "els consumidors (vegeu docs/provisionals_i_compatibilitat.md, P1 i C1)")
     PROVISIONAL = False
 
-(Geometry, SeriesInfo, ImageVolume, MuscleId, MuscleMask, SequenceClass,
+(Geometry, SeriesInfo, ImageVolume, Study, MuscleId, MuscleMask, SequenceClass,
  Estat, MotiuNoAvaluable, Mesura) = (getattr(_font, n) for n in NOMS)
 
 ORIGEN = _font.__name__
