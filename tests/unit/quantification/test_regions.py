@@ -40,7 +40,8 @@ def test_una_observacio_real_per_mascara(fantoma, resultat):
         assert isinstance(o, RegionObservation) and o.id_regio == rid
         assert o.segmentacio is masks[rid] and o.muscle == masks[rid].muscle
         assert set(o.mesures) == CLAUS_REGIO
-        assert o.escales == {} and o.distribucio == {} and o.contralateral == {}
+        assert o.escales == {} and o.distribucio == {}
+        assert set(o.contralateral) == {"index_asimetria_volum", "delta_greix_pp"}   # JA-4: el fantoma té D i E
 
 
 def test_mesures_de_greix_son_les_de_fat_t1(resultat):

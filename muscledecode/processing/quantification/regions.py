@@ -9,9 +9,9 @@
   normalitzat i nivell (secció 5.13);
 - `evidencia_visual`: on es veu el múscul (vegeu sota), amb l'etiqueta de la seva màscara;
 - `segmentacio`: la mateixa `MuscleMask` (el fingerprint només en serialitza el resum);
-- `escales`, `distribucio`, `contralateral`: **buits**. Les escales les posa `domain.grading`
-  (`processing` no pot importar `domain`); l'asimetria (JA-4) i la distribució (JA-7) són tasques
-  a part.
+- `contralateral`: asimetria D/E del parell (`asymmetry.py`, JA-4); buit si falta l'altre costat;
+- `escales`, `distribucio`: **buits**. Les escales les posa `domain.grading` (`processing` no pot
+  importar `domain`); la distribució és JA-7.
 
 El diccionari es retorna tal qual: convertir-lo en llista i aplicar-hi les escales abans de
 `build_fingerprint` és feina de la integració (R1), com diu H3.
@@ -46,6 +46,7 @@ from muscledecode.model.types import (
     Estat, EvidenciaVisual, ImageVolume, Mesura, MuscleMask, RegionObservation,
 )
 
+from .asymmetry import afegeix_contralateral
 from .fat_t1 import MIN_VOXELS_DEFECTE, ResultatGreixT1, fat_t1_tots
 from .morphometry import area_per_tall_mm2, morphometry
 
@@ -155,7 +156,7 @@ def observa_regions(rel: ImageVolume, masks: Mapping[str, MuscleMask], *, focus_
             contralateral={}, etiquetes_morfologiques=[], localitzacio=localitzacio(mk, landmarks),
             evidencia_visual=ev,
         )
-    return ResultatRegions(observacions=obs, sense_evidencia=sense, greix=greix)
+    return ResultatRegions(observacions=afegeix_contralateral(obs), sense_evidencia=sense, greix=greix)
 
 
 def observacions_regions(rel: ImageVolume, masks: Mapping[str, MuscleMask], *, focus_min_mm2: float,
