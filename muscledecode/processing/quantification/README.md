@@ -147,6 +147,45 @@ La quantificació importa els tipus de `muscledecode.model.types`. Abans de mesu
 3. **T del llindar, radi i C de MidGrey**: verificar abans de fer-los servir com a comparadors (els de la taula són valors de prova).
 4. **Erosió de la màscara en T1** (com la d'1 vòxel de la PDFF a 5.8)?
 
+## JA-12 · Morfometria dels compartiments de cuixa
+
+La funció treballa amb una màscara booleana per regió, sobre la graella T1 completa.
+Accepta tant els contorns proposats pel segmentador com els corregits que conserven
+l'identificador de compartiment. L'interval és inclusiu i compta des de zero.
+Exemple per als talls 4–9 del visor amb la continuïtat verificada i el volum permès pel QC.
+
+```python
+from muscledecode.processing.quantification.compartments import morfometria_compartiment
+
+r = morfometria_compartiment(
+    mascara, 3, 8, volum_permes=True, unions_estimades=(), exclusions_qc={}
+)
+```
+
+| Sortida | Significat |
+|---|---|
+| `arees_mm2`, `omissions` | L'índex és el del volum complet. Fora de l'interval no hi ha clau. A dins, un contorn absent o exclòs dona `None` i un motiu. |
+| `talls_valids`, `cobertura`, `trams` | Índexs amb àrea mesurable, fracció de talls vàlids respecte dels seleccionats i parelles d'extrems inclusius dels trams continus. |
+| `area_mitjana`, `area_maxima`, `tall_max` | Dues `Mesura` en mm² sobre els talls vàlids i índex absolut del primer màxim. Si no hi ha cap tall vàlid, les mesures són no avaluables i l'índex és `None`. |
+| `volum` | `Mesura` en cm³ estimada per a l'interval seleccionat. Es multiplica la suma d'àrees pel pas de la graella en mm i es divideix per 1.000. |
+
+L'aplicació ha de passar explícitament el permís de volum i les unions de z estimada.
+Una unió `k` separa els talls `k-1` i `k`. Si l'interval travessa la unió, si
+hi ha omissions (també als extrems) o si el QC impedeix el volum, es mantenen
+les àrees vàlides i es bloqueja el total. Si es desconeix la continuïtat, passeu
+`volum_permes=False`. Les exclusions de QC són un diccionari d'índex a motiu per
+a la regió concreta. Una omissió de l'altre costat no implica excloure aquest costat.
+
+Per a un sol tall seleccionat i vàlid, l'estimació representa un pas de graella,
+sempre que el QC ho permeti. El pas surt de `spacing_mm[2]` i és independent del
+gruix DICOM. La funció muscular `morphometry` continua expressant la CSA en cm².
+
+Prova reproduïble amb màscares sintètiques de mida coneguda i amb els sis compartiments de R2.
+
+```bash
+python -m pytest -q tests/unit/quantification/test_compartments_morphometry.py
+```
+
 ## Tests
 
 `tests/unit/quantification/`: `test_gmm1d.py` (EM, scikit-learn, BIC, mitjana fixa, variància comuna), `test_fat_t1_api.py` (contracte, validació, `no_avaluable`, immutabilitat), `test_fat_t1_metodes.py` (resultats exactes a mà, MidGrey, focus), `test_fat_t1_fantoma.py` (exactitud, patrons, gradients, errors de contorn), `test_fat_t1_seguretat.py` (no escriu ni obre la xarxa), `test_integracio_r2_r3.py` (fusió i QC del Pol + greix T1).
