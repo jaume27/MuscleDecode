@@ -38,7 +38,7 @@ normalització del volum per la longitud de l'os, efectes del QC (D5). Res s'esc
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Mapping, Optional
+from typing import Any, Literal, Mapping, Optional
 
 import numpy as np
 
@@ -134,7 +134,7 @@ def localitzacio(mask: MuscleMask, landmarks: Any = None) -> dict[str, Any]:
     return out
 
 
-def observa_regions(rel: ImageVolume, masks: Mapping[str, MuscleMask], *, focus_min_mm2: float,
+def observa_regions(rel: ImageVolume, masks: Mapping[str, MuscleMask], *, focus_min_mm2: float | Literal["pendent"],
                     landmarks: Any = None, min_voxels: int = MIN_VOXELS_DEFECTE, banda_mm: float = 0.0,
                     **opcions_gmm) -> ResultatRegions:
     """Com `observacions_regions`, però també retorna les regions sense evidència i els resultats
@@ -161,7 +161,7 @@ def observa_regions(rel: ImageVolume, masks: Mapping[str, MuscleMask], *, focus_
     return ResultatRegions(observacions=afegeix_contralateral(obs), sense_evidencia=sense, greix=greix)
 
 
-def observacions_regions(rel: ImageVolume, masks: Mapping[str, MuscleMask], *, focus_min_mm2: float,
+def observacions_regions(rel: ImageVolume, masks: Mapping[str, MuscleMask], *, focus_min_mm2: float | Literal["pendent"],
                          **opcions_gmm) -> dict[str, RegionObservation]:
     """Contracte H2: una `RegionObservation` per `id_regio` (vegeu el docstring del mòdul).
 

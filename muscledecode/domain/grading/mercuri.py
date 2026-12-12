@@ -50,6 +50,9 @@ def mercuri(fraccio: Mesura, llindars: Thresholds) -> ValorEscala:
         raise TypeError("llindars ha de ser un Thresholds")
     if fraccio.origen != "motor1":
         raise ValueError("escales derivades només a partir de mesures del Motor 1 (les expertes van a escales_expert)")
+    if fraccio.parametres.get("ambit_regio") == "compartiment":
+        return _no_avaluable(MotiuNoAvaluable.LLINDAR_NO_CALIBRAT,
+                             "Mercuri no té criteris validats per compartiment de cuixa")
     if fraccio.estat is Estat.NO_AVALUABLE:
         return _no_avaluable(fraccio.motiu_codi, f"{MESURA_FONT} no avaluable: {fraccio.motiu}")
     if fraccio.unitat != "%":
@@ -71,6 +74,6 @@ def mercuri(fraccio: Mesura, llindars: Thresholds) -> ValorEscala:
 
 def escales_t1(mesures: Mapping[str, Mesura], llindars: Thresholds) -> dict[str, ValorEscala]:
     """Contracte H2: escales derivades de les mesures T1 d'una regió (ara només Mercuri)."""
-    if MESURA_FONT not in mesures:
+    if MESURA_FONT not in mesures or mesures[MESURA_FONT].parametres.get("ambit_regio") == "compartiment":
         return {}
     return {ESCALA_MERCURI: mercuri(mesures[MESURA_FONT], llindars)}
