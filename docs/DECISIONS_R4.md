@@ -244,3 +244,43 @@ Correccions d'una revisió de correcció de tot el codi de R4, cadascuna amb un 
 - **[PROPOSTA]** El paquet instal·lable només porta `muscledecode` (amb l'esquema JSON, el YAML de regles i les plantilles). `tools/` no és codi de producció i no s'empaqueta.
 - **[PROPOSTA]** CI: Ubuntu i Windows, Python 3.12, `QT_QPA_PLATFORM=offscreen` i les llibreries EGL/GL de Qt a Linux.
 - **[PENDENT]** Versions exactes segons el Python i els paquets de l'hospital (Q3). La CI no s'ha pogut provar a GitHub fins que la branca es pugi.
+
+## JR-9 · `r4/jr9-contractes-h1-h3`
+
+Tests d'integració dels contractes H1, H2 i H3 de `docs/tasques_equip.md` §3, sobre un fantoma (`tools.synthetic.make_phantom`). Fitxers: `tests/integration/test_contractes_h1.py`, `test_contractes_h2.py`, `test_contractes_h3.py` i l'ajuda `_fantoma_contractes.py`. Sense `conftest.py` ni `__init__.py`: els noms no xoquen amb `test_h3_cua*.py` ni `_fantoma_h3.py` (JR-3). Una única correcció de codi: la guarda d'entrada de `regions` al builder.
+
+| # | Decisió | Tipus |
+|---|---|---|
+| J1 | La cadena és real fins on hi ha codi a `main`: fantoma partit en dues estacions amb un tall de buit → `fuse_stations` → `run_qc` → `ExpertImportSegmenter` (referències `greix_subcutani` i `fons` del fantoma al `context`) → Ĩ → `observacions_regions` (JA-2) → `escales_t1` (JA-3) → `list(per_id.values())` → `build_fingerprint`. El `NaN` el posa la fusió real al buit (C12), no el test. | [PROPOSTA] |
+| J2 | `relative_intensity_t1` (PO-3) no és a `main`. `_fantoma_contractes.relative_intensity_t1_doble` té exactament la signatura de H1 i està marcat `# TODO(pendent): PO-3`. Si existeix `muscledecode.processing.preproc.intensity`, s'importa la funció real (sense capturar errors d'import) i els mateixos tests de H1 la proven a ella. | [PENDENT PO-3] |
+| J3 | El doble pren la mediana del fons, com `tools/synthetic/relativa.py`. No és una decisió de C5: la mitjana o la mediana les tria el Pol. Amb la funció real, la comparació amb `relativa.py` se salta fins que PO-3 declari la tolerància. Els altres tests de H1 (geometria, `NaN`, tall sense referència, mediana del greix subcutani = 1, traça) s'apliquen sense canvis. | [PENDENT C5] |
+| J4 | C6: el test exigeix que les entrades noves de `transformacions` diguin explícitament `nlm` i que conservin la traça anterior com a prefix. El format exacte del text no està fixat. | [FONT C6] / [PROPOSTA format] |
+| J5 | H1 diu que d'un tall sense referència «es diu per què», però la signatura retorna només un `ImageVolume` i no defineix on va el motiu. El test només comprova que el tall surt sencer `NaN`, mai 0. | [PENDENT Pol] |
+| J6 | D4 no està decidida. Els tests d'escales fan servir les dues polítiques de `POLITIQUES` (`no_avaluable` i `rang`) i els talls publicats de `thresholds.py`. No s'inventa cap llindar ni cap codi. | [FONT JA-3] |
+| J7 | **Diccionari a H3:** abans, un `dict` a `build_fingerprint` recorria les claus i fallava amb el missatge genèric «regions ha de contenir RegionObservation». Un diccionari buit deia «cal almenys una regió» i una sola observació donava `TypeError`. Ara `_sorted_regions`, que és la validació d'entrada de `build_fingerprint` i de `build_fingerprint_expert`, llança `FingerprintBuildError` amb missatges en català. Un `Mapping` dona «és un diccionari… Passa list(per_id.values())». Una entrada que no és una col·lecció dona el tipus. Un element invàlid dona l'índex i el tipus, amb una pista si és una clau `id_regio`. `per_id.values()`, tuples i iteradors continuen admesos. | [PROPOSTA] |
+| J8 | La guarda és a `_sorted_regions`, no a la primera línia de `build_fingerprint`. Així cobreix les dues rutes amb un diff de poques línies, lluny del bloc de QC que edita una altra branca. Abans s'executa `_check_inputs` (estudi, hash i versions). | [PROPOSTA] |
+
+### Què queda verificat amb funcions reals
+
+| Contracte | Real | Doble o pendent |
+|---|---|---|
+| H1 | `fuse_stations`, `ExpertImportSegmenter` (referències a la graella del volum) | `relative_intensity_t1` (PO-3). PO-2 tampoc no és complet: `ExpertImportSegmenter` només copia les referències que rep al `context` (vegeu J9) |
+| H2 | `observacions_regions` (JA-2), `escales_t1` i `Thresholds` (JA-3) | Rep la Ĩ del doble |
+| H3 | `build_fingerprint` i `build_fingerprint_expert` amb `FusedVolume` i `QCReport` reals | — |
+
+La casella «Contractes H1–H3 verificats (JR-9)» de la §7 **no es marca**. H1 encara depèn del doble de PO-3, i el requisit de PO-2 (tot segmentador omple `greix_subcutani` i `fons`) no és a `main`.
+
+### Punts per als companys (no s'ha tocat el seu codi)
+
+| # | Punt | Tipus |
+|---|---|---|
+| J9 | `ExpertImportSegmenter.segment` (`processing/segmentation/expert_import.py`, l. 105-116) no exigeix ni calcula `greix_subcutani`/`fons`. Sense `context["referencies"]`, `SegmentationResult.referencies` queda buit (`base.py`, l. 39), i H1 no es pot cridar. Pol: decidir a PO-2 si el segmentador falla en tancat o si la integració aporta les referències. | [PENDENT PO-2] |
+| J10 | L'exemple de H3 de la §3 (`docs/tasques_equip.md`, l. 144) no passa `referencies=`, però `build_fingerprint` falla en tancat sense les cites de `criteri_ref` (C21). Cal `referencies={**REF_QUANT, **REF_GRADING}`, com fan aquests tests. | [PROPOSTA d'esmena a la §3] |
+| J11 | `relativa_des_de_veritat` (`tools/synthetic/relativa.py`, l. 26-27) fa `np.median` sense filtrar els `NaN`: amb un sol vòxel de referència `NaN`, tot el tall queda `NaN`. El doble només fa servir els vòxels finits. Amb el buit de la fusió (tall sencer `NaN`) coincideixen. | [PROPOSTA a R3] |
+| J12 | `fat_t1._comprova_geometria` (`processing/quantification/fat_t1.py`, l. 177-184) compara la forma i l'afí, però no `spacing_mm`. `morphometry` fa servir l'espaiat de la màscara i `fat_t1` el de Ĩ. Si les dues geometries no són coherents, els resultats divergeixen sense cap avís (T3: la coherència és de `processing`). | [PROPOSTA a R3] |
+
+Com executar-los:
+
+```bash
+python -B -m pytest -q -p no:cacheprovider tests/integration tests/unit/fingerprint
+```

@@ -26,6 +26,7 @@ from typing import Any, Mapping, Optional
 
 import numpy as np
 
+from muscledecode.model.types import ImageVolume
 from ._geometry import seq_name
 
 ESTADISTIC_FONS = "mediana"           # C5 (decisió de R2)
@@ -54,7 +55,7 @@ def _mascara(referencies: Mapping[str, Any], nom: str, shape: tuple[int, ...]) -
     return m
 
 
-def relative_intensity_t1_detallat(vol: Any, referencies: Mapping[str, Any]) -> tuple[Any, list[dict]]:
+def relative_intensity_t1_detallat(vol: ImageVolume, referencies: Mapping[str, Any]) -> tuple[ImageVolume, list[dict]]:
     """Com `relative_intensity_t1`, i a més un informe per tall:
     ``{"tall", "i_fons", "i_greix", "n_fons", "n_greix", "motiu"}`` (``motiu`` és ``None`` si el tall
     té Ĩ; si no, ``SENSE_FONS``, ``SENSE_GREIX_SUBCUTANI`` o ``CONTRAST_INVALID``).
@@ -102,7 +103,7 @@ def relative_intensity_t1_detallat(vol: Any, referencies: Mapping[str, Any]) -> 
     return nou, informe
 
 
-def relative_intensity_t1(vol: Any, referencies: Mapping[str, Any]) -> Any:
+def relative_intensity_t1(vol: ImageVolume, referencies: Mapping[str, Any]) -> ImageVolume:
     """Ĩ per tall (H1). ``referencies`` ve de `SegmentationResult.referencies` (``"greix_subcutani"``
     i ``"fons"``, a la graella de ``vol``). Retorna un `ImageVolume` nou (float32, només lectura)."""
     return relative_intensity_t1_detallat(vol, referencies)[0]

@@ -302,7 +302,7 @@ Marqueu cada casella quan la PR sigui a `main`.
 - [ ] Efectes del QC sobre les mesures (JR-2, D5)
 - [ ] Esquema oficial de [PS] (JR-6)
 - [x] Signes (trefoil)
-- [ ] Contractes H1–H3 verificats (JR-9)
+- [x] Contractes H1–H3 verificats (JR-9)
 - [x] Estats finals i errors visibles (JO-8)
 - [x] `RunAnalysis` de punta a punta amb el fantoma (JO-1)
 
