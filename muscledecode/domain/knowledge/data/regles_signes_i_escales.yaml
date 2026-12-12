@@ -1,0 +1,24 @@
+# TODO(pendent): fitxer PROVISIONAL de R4, només per a proves.
+# El fitxer real (regles_signes_i_escales.yaml de pol: 6 escales i 17 regles) no s'ha rebut.
+# Quan arribi, aquest fitxer se substitueix sencer.
+#
+# Única regla: el signe "trefoil with single fruit" tal com el descriu el document mestre
+# (seccions 3.5 i 15.3): sartori, gràcil, adductor llarg i semitendinós preservats a mitja cuixa,
+# amb el rendiment publicat a Zheng 2015 (sensibilitat 41,6 %, especificitat 99,2 %).
+# El llindar de «preservat» NO surt a cap font que tinguem: valor null → LLINDAR_NO_CALIBRAT.
+# No s'inventa cap llindar.
+versio: "0.1.0-provisional"
+provisional: true
+regles:
+  - signe: trefoil_single_fruit
+    font: "Zheng 2015 (Eur J Radiol 84:1992-1998)"
+    nivell: cuixa_mitja
+    provisional: true
+    lateralitat: cada_costat
+    rendiment_publicat: {sensibilitat: 0.416, especificitat: 0.992}
+    avis: "Concordança amb un signe descrit a la literatura; no és un diagnòstic."
+    condicions:
+      - {muscul: cuixa.sartori, metrica: escales.mercuri_intern_0_5, op: "<=", valor: null}
+      - {muscul: cuixa.gracil, metrica: escales.mercuri_intern_0_5, op: "<=", valor: null}
+      - {muscul: cuixa.adductor_llarg, metrica: escales.mercuri_intern_0_5, op: "<=", valor: null}
+      - {muscul: cuixa.semitendinos, metrica: escales.mercuri_intern_0_5, op: "<=", valor: null}
