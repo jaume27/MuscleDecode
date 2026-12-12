@@ -134,3 +134,22 @@ def test_cancelling_the_confirmation_saves_nothing(qapp, win, tmp_path):
     assert win.stack.currentIndex() == 1 and win.expert_back.isVisible()
     win.expert_back.click()
     assert win.stack.currentWidget() is win.study
+
+
+def test_musclemap_is_used_automatically_only_when_ready(qapp, win, monkeypatch):
+    import muscledecode.ui.presenters.review as rp
+    from muscledecode.app import EstatMuscleMap
+    p, s = win.presenter, win.session
+    s.anotacions.clear()
+    s.sintetic = False
+    monkeypatch.setattr(rp, "estat_musclemap", lambda cfg: EstatMuscleMap(True, True, "ok"))
+    assert p._auto_font() == "musclemap"
+    monkeypatch.setattr(rp, "estat_musclemap", lambda cfg: EstatMuscleMap(True, False, "falten fitxers"))
+    assert p._auto_font() == "expert"
+    monkeypatch.setattr(rp, "estat_musclemap", lambda cfg: EstatMuscleMap(True, True, "ok"))
+    s.sintetic = True                                   # el fantoma esquemàtic: MuscleMap no hi veu res
+    assert p._auto_font() == "expert"
+    s.sintetic = False
+    s.anotacions["x"] = object()                        # contorns experts: sempre aquests
+    assert p._auto_font() == "expert"
+    s.anotacions.clear()
