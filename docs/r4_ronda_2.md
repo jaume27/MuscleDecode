@@ -6,12 +6,14 @@ Estat per a revisió de Joan. Es manté el pla de treball obert fins a la integr
 
 ```python
 from muscledecode.model.validate_compartments import load_example
-from muscledecode.processing.fingerprint.compartment_qc import assess
+from muscledecode.processing.compartment_assessment import assess_po12
+from muscledecode.processing.qc import QCCompartiments
 from muscledecode.domain.review.compartments import CompartmentReview
 from muscledecode.domain.report.compartments import build_compartment_report
 
 resultat = load_example("sis_regions")  # també "un_costat"
-dades = assess(resultat)
+qc = QCCompartiments([], False)  # només per a l'exemple sintètic
+dades = assess_po12(resultat, qc)
 revisio = CompartmentReview("sintetic_07", dades)
 pendents = revisio.blocking()
 # Després de la revisió manual amb revisio.apply(decisio, usuari)
@@ -21,7 +23,7 @@ if not revisio.blocking():
 ```
 
 - **JR-10.** Per a dades externes, passa el diccionari a `validate_compartment_result` i a `CompartmentResult.from_dict`. Els índexs comencen a 0. Es mantenen les sis regions, incloses les omissions amb motiu. Els contractes C2 i muscular són independents.
-- **JR-11.** `assess(resultat, incidents)` accepta una seqüència d'objectes `model.compartment_qc.Incident`. Adaptador provisional fins a PO-12. L'abast és una regió, D, E o global. Una exclusió conserva la font però oculta el valor i la comparació que en depèn fins al recàlcul. Sense regla, l'efecte és de revisió. No es reconstrueixen xifres a partir d'un total antic.
+- **JR-11.** Passa a `assess_po12` el resultat de `qc_compartiments` de [PO-12](r2_qc_compartiments.md). La matriu de Pol encara és una proposta. Es conserven les incidències per regió, costat, estudi i talls, sense imprimir els identificadors d'estació. Un parcial només admet la xifra si ja se n'han tret els talls afectats. Si no, s'oculten el valor i les comparacions dependents fins al recàlcul. Sense regla, cal revisar. Per a incidències manuals es manté `assess(resultat, incidents)`.
 - **JR-12.** El visor ha de mantenir una instància per estudi, separada de les troballes musculars. `review.machine.records` associa decisió, revisor i versió. `review.data.items` conté les evidències per clau. En corregir, conserva `review.revision` a l'inici de la tasca i usa `review.reconcile(noves_dades, usuari, motiu, previous=versio)` quan acabi. Només es mantenen decisions amb contingut i evidència idèntics. Controlar també l'identificador de sessió al worker de JO-12.
 - **JR-13.** Per mostrar l'informe comprova sempre `informe.current(revisio, dades_actuals)`. Retira'l si resulta fals. Text i HTML són en memòria. No s'exporten fitxers. La via muscular B i els graus experts C conserven els seus informes. Prova reproduïble a `tests/integration/test_compartiments_c3.py`.
 - **JR-14.** L'esquema de Pol (Q1) encara falta. No assignar equivalències automàtiques a etiquetes, absències o regles. Quan arribi, contrastar l'esquema, els codis, les etiquetes i el YAML amb l'equip i executar les proves de validació de B i C abans de treure l'avís provisional.

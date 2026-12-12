@@ -74,9 +74,22 @@ def comprova_recursos() -> list[str]:
     from muscledecode.domain.report.templates_io import read_template
     from muscledecode.model.validate import load_schema
     from muscledecode.model.validate_compartments import load_example
+    from muscledecode.processing.compartment_assessment import assess_po12
+    from muscledecode.processing.qc import QCCompartiments
+    from muscledecode.domain.review.compartments import CompartmentReview
+    from muscledecode.domain.report.compartments import build_compartment_report
+    from muscledecode.model.types import ReviewDecision
 
     for sample in ("sis_regions", "un_costat"):
-        load_example(sample)
+        data = assess_po12(load_example(sample), QCCompartiments([], True))
+        review = CompartmentReview("sintetic", data)
+        for item in data.items:
+            if item.valor is not None:
+                raise RuntimeError("l'orientació invàlida no ha bloquejat la mesura")
+            review.apply(ReviewDecision(item.key, "no_avaluable", motiu="Orientació"), "prova")
+        doc = build_compartment_report(review, data)
+        if not doc.partial or not all("Sense mesures acceptades" in t for t in (doc.text, doc.html)):
+            raise RuntimeError("informe parcial de compartiments incorrecte")
 
     fets: list[str] = []
     for paquet, ruta in RECURSOS:
