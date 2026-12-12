@@ -334,3 +334,30 @@ Incidències **sense efecte** sobre les mesures (`SENSE_EFECTE`, cadascuna amb e
 - **Joan (R1, `app`):** cap canvi de signatura. `RunAnalysis` passa el `QCReport` a `build_fingerprint` com fins ara i les mesures afectades surten `no_avaluable` amb el motiu. Si una comprovació nova de R2 arriba abans que la taula, l'anàlisi s'atura amb `FingerprintBuildError` (falla en tancat). Cal confirmar el tractament de `moviment_entre_estacions` (D5).
 - **Pol (R2):** cap canvi. Si afegeix un `tipus` nou a `run_qc`, cal afegir-lo a la taula a la mateixa PR (un test de R4 ho detecta). QE8: si pot, que l'abast de `intercanvi_greix_aigua` digui quins músculs toca.
 - **Jaume (R3):** cap canvi. `fat_t1` continua sense llegir el QC (C9). Les mesures de R3 han de portar `parametres.mesura_font` als derivats (ja ho fan `asymmetry.py` i `spatial.py`) i `derivat_de` a les escales (ja ho fa `mercuri.py`).
+
+## JR-3 · `r4/jr3-integracio-cua`
+
+Test d'integració de la cua (contracte H3) sobre un fantoma: `tests/integration/test_h3_cua.py`, amb l'ajuda `tests/integration/_fantoma_h3.py`. És l'exemple que copia el Joan per a JO-1. No toca cap codi de producció.
+
+Cadena, amb les funcions reals de `main`: sessió després del QC (`fuse_stations` → `mask_to_geometry` → `run_qc`, amb els paràmetres de `validated_sections`, com `RunAnalysis`) → `ExpertImportSegmenter().segment(...)` → Ĩ → `observacions_regions(rel, masks, focus_min_mm2=..., **config.section("quantificacio_t1"))` → `[dataclasses.replace(obs, escales=escales_t1(obs.mesures, llindars)) ...]` → `build_fingerprint(study, study.series, session.fused["T1"], qc, regions, None, config.sha256, versions, referencies={**REF_QUANT, **REF_GRADING})` → `attach_signs(fp, evaluate_signs(fp, load_default_rules()))` → `findings_from_fingerprint(fp)` → `ReviewStateMachine` → `build_report` → `render_report(informe, "html")`.
+
+| # | Decisió | Classe |
+|---|---|---|
+| I1 | El bloc H2 + H3 és una funció del test (`fingerprint_h3`) que es crida dues vegades: a l'anàlisi i al recàlcul després d'una correcció. És el tros que va a `RunAnalysis`. | [PROPOSTA] |
+| I2 | La sessió és una `app.session.Session` real. `session.fused["T1"]` és el `FusedVolume` (estacions, buits, moviment), no l'`ImageVolume`. La Ĩ es calcula sobre `session.fused["T1"].volume`. | [FONT H3, `app/session.py`] |
+| I3 | `build_fingerprint` necessita `referencies={**REF_QUANT, **REF_GRADING}`, encara que l'exemple de H3 a `tasques_equip.md` no ho digui. Sense aquest paràmetre, la validació falla en tancat (C21). | [FONT `docs/r3_observacions_i_escales.md`] |
+| I4 | `findings_from_fingerprint` retorna una llista i `ReviewStateMachine` vol un `dict` id → `Finding`: `session.findings = {f.id: f for f in ...}`. La màquina d'estats modifica aquest mateix diccionari. | [FONT codi] |
+| I5 | Ordre de la revisió a l'exemple: primer es corregeix, es recalcula, es reobre (`reopen_after_recompute`) i se substitueix el text de les troballes que han canviat (`replace_finding`). Després es rebutja, es marca «no avaluable» i s'accepta la resta. El test comprova que cap troballa ja decidida queda amb un valor antic. | [PROPOSTA] |
+| I6 | Correcció simulada: s'esborra el múscul d'un tall (`font="corregit_metge"`). `correccio={"contorn": {"tall": k, "poligons": []}}` només és un exemple: el format no està acordat. | [PENDENT JO-2, JR-4] |
+| I7 | L'auditoria de la revisió és una llista a part. `Session.audit` guarda `app.session.AuditEntry` (`accio`, `detall`, `usuari`), i `AuditLog` rebutja qualsevol element que no sigui un `model.types.AuditEntry`. Això contradiu RV1, que deia que la màquina treballa sobre `Session.audit`. | [PENDENT JR-4, JO-1] |
+| I8 | Dobles marcats amb `TODO(pendent)`: les referències `greix_subcutani` i `fons` surten de la veritat del fantoma (PO-2), i `relative_intensity_t1` té la signatura de H1 però delega en `tools/synthetic/relativa.py` (PO-3). | [PENDENT PO-2, PO-3] |
+| I9 | Valors de prova, no decisions: `focus_min_mm2 = 0,0` (cap mínim, el mateix que fan servir els tests de R3), la política de D4 `"no_avaluable"` (també es prova `"rang"`, perquè D4 no està decidida), `versions = {"muscledecode": "dev"}` i rellotge fix a l'auditoria. | [PENDENT D1, D4, JR-1] |
+| I10 | Falla en tancat: l'error d'orientació del QC i la falta de referències no deixen crear el fingerprint. Un fingerprint que no valida no passa per `attach_signs` ni per `build_report`. L'informe es refusa si hi ha troballes `proposada` o `corregida`, o si en falta alguna. | [FONT §9.2, D16] |
+| I11 | Zero escriptures: el test principal s'executa tal qual en un procés `python -I -B` amb un audit hook instal·lat abans de cap import. Es vigilen les escriptures, els temporals, la xarxa i els subprocessos, amb el HOME buit. També es comprova que l'arbre del repositori no canvia. Un test de control demostra que la guarda detecta una escriptura. | [FONT §13, D18] |
+| I12 | `tests/integration/` no té `__init__.py` ni `conftest.py`: una altra branca hi afegeix `test_contractes_*.py`. El test importa l'ajuda amb `from ._fantoma_h3` i, si falla, amb `from _fantoma_h3`, així que funciona amb paquet i sense. | [PROPOSTA] |
+
+Pendents que ha trobat la integració (no s'han corregit aquí):
+
+- **Recàlcul i troballes ja decidides (R4, JR-4).** Amb `abast="conjunt"`, editar un contorn torna a ajustar la GMM de tots els músculs. Si una troballa ja acceptada canvia de valor, no hi ha cap operació per tornar-la a `proposada`. Si el recàlcul canvia el conjunt de troballes, tampoc no se'n poden afegir ni treure amb auditoria. Al fantoma només canvien les troballes de la regió corregida.
+- **`corregida` → `acceptada` sense recàlcul (R4).** D15 permet canviar qualsevol decisió, i per tant també acceptar una troballa corregida sense passar per `reopen_after_recompute`. Així es perd la correcció en silenci (només en queda constància a l'auditoria). Cal decidir si es bloqueja.
+- **Frases (C23, R4).** `csa_max`, `n_focus` i `focus_max_mm2` no tenen terme, i `n_focus` surt com a «4,0 focus», perquè `Mesura.to_dict` converteix el valor a `float` (`model`, congelat).
