@@ -1,8 +1,8 @@
 """Còpia PROVISIONAL dels tipus de `muscledecode.model` (secció 8 del document mestre).
 
 Existeix només perquè R3 pugui treballar abans que la branca `r4/model-types` (Jordi)
-arribi a `main`. Quan existeixi `muscledecode.model.types`, `phantom.py` l'importa
-automàticament i aquest fitxer s'ha d'esborrar.
+arribi a `main`. Ningú l'ha d'importar directament: tothom passa per `tools/synthetic/tipus.py`,
+que agafa `muscledecode.model.types` quan existeixi. Llavors aquest fitxer s'ha d'esborrar.
 
 No hi afegiu camps nous: qualsevol canvi de contracte va a `r4/model-…`.
 Conté una còpia literal dels tipus de les seccions 8.1, 8.2, 8.3 i 8.4 (Mesura) que fa servir R3.
@@ -73,6 +73,13 @@ class ImageVolume:
     series: SeriesInfo
     es_original: bool
     transformacions: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Study:
+    id_pseudonim: str               # mai un identificador real
+    edat_anys: Optional[float]
+    series: list[SeriesInfo]
 
 
 @dataclass(frozen=True)

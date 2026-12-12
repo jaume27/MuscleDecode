@@ -6,15 +6,8 @@ from functools import lru_cache
 import numpy as np
 
 from tools.synthetic import default_thigh_muscles, make_phantom
-from tools.synthetic._model_stub import (Geometry, ImageVolume, MuscleId, MuscleMask, SequenceClass,
-                                         SeriesInfo)
 from tools.synthetic.relativa import relativa_des_de_veritat
-
-try:  # mateixos tipus que fa servir la quantificació
-    from muscledecode.model.types import (Geometry, ImageVolume, MuscleId, MuscleMask,  # type: ignore  # noqa: F811
-                                          SequenceClass, SeriesInfo)
-except ImportError:
-    pass
+from tools.synthetic.tipus import Geometry, ImageVolume, MuscleId, MuscleMask, SequenceClass, SeriesInfo
 
 SHAPE_FANTOMA = (4, 128, 224)
 RECOMANADA = dict(metode="gmm2", abast="conjunt", ancorar_greix=True, variancia_comuna=True)

@@ -1,6 +1,6 @@
 # MuscleDecode — Provisionals, coses a arreglar i compatibilitat
 
-> **Data:** 12/12/2026, després de fusionar `r3/fat-t1`. **Autor:** Jaume (R3), amb Claude.
+> **Data:** 12/12/2026, després de fusionar `r3/fat-t1` (PR #3). **Revisió 2** (12/12/2026, branca `r3/revisio`): revisió de tot el codi. **Revisió 3** (12/12/2026, mateixa branca): errors dels tests a Windows i prova de fusió amb `r4/integracio` del Jordi. Elements resolts ratllats; registre de canvis a la secció 9. **Autor:** Jaume (R3), amb Claude.
 > **Per a qui:** els quatre membres de l'equip i els seus assistents d'IA.
 > **Complementa:** `MuscleDecode_Document_mestre_equip.md` (contractes i fórmules) i `MuscleDecode_Git_branques.md` (flux de Git).
 >
@@ -17,6 +17,8 @@ Identificadors: **P** = provisional, **A** = a arreglar, **C** = compatibilitat 
 | Peça | Carpeta | Autor | Estat |
 |---|---|---|---|
 | Fantoma sintètic de cuixa T1 (v0.3) | `tools/synthetic/` | R3 · Jaume | Fet. Músculs amb extensió en z, veritat completa |
+| Punt únic dels tipus provisionals | `tools/synthetic/tipus.py` | R3 | Provisional (P1). Falla fort si el `model` real no té algun nom (C1) |
+| `conftest.py` a l'arrel | `conftest.py` | R3 | Provisional (A1): fa que `pytest` sol funcioni des de l'arrel |
 | Ĩ dels fantomes (només per a proves) | `tools/synthetic/relativa.py` | R3 | Provisional (P5) |
 | Comparació de mètodes de greix T1 | `tools/synthetic/comparacio_greix_t1.py` | R3 | Fet (només imprimeix agregats) |
 | Fusió d'estacions, màscara de cos | `muscledecode/processing/preproc/` | R2 · Pol | Fet, sense registre rígid ni N4 |
@@ -39,8 +41,9 @@ Identificadors: **P** = provisional, **A** = a arreglar, **C** = compatibilitat 
 
 ### 0.3 Tests
 
-- **442 tests** (fantoma 226, R2 58, quantificació 158), tots en verd a Linux amb Python 3.10, NumPy 2.2.6, SciPy 1.15.3 i scikit-image 0.25.2. Inclou 3 tests d'integració R2 + R3.
-- S'han d'executar amb **`python -m pytest`** des de l'arrel del repo. Amb `pytest` sol fallen (A1).
+- **462 tests** (fantoma 234, R2 58, quantificació 170), tots en verd a Linux amb Python 3.10, NumPy 2.2.6, SciPy 1.15.3 i scikit-image 0.25.2. Inclou 3 tests d'integració R2 + R3.
+- S'executen des de l'arrel del repo amb `python -m pytest` o, des de la revisió 2, també amb `pytest` sol (A1). Des d'una altra carpeta encara fallen fins que hi hagi `pyproject.toml`.
+- Revisió 2: també passen amb versions antigues (Python 3.10, NumPy 1.26, SciPy 1.11, scikit-image 0.22) i amb els avisos tractats com a errors (`-W error`).
 - Sense scikit-learn, 2 tests se salten (comparació de la GMM pròpia amb scikit-learn).
 
 ---
@@ -51,8 +54,8 @@ Coses que funcionen però que s'han de substituir quan arribi una peça o una in
 
 | ID | Què | On | Per què és provisional | Qui ho resol | Com es treu | Risc si s'oblida |
 |---|---|---|---|---|---|---|
-| **P1** | Còpia dels tipus de `model` (seccions 8.1–8.4: `Geometry`, `SeriesInfo`, `ImageVolume`, `MuscleId`, `MuscleMask`, `Estat`, `MotiuNoAvaluable`, `Mesura`) | `tools/synthetic/_model_stub.py` | `r4/model-types` no existeix | Jordi crea `model`; Jaume i Pol netegen | 1) El Jordi publica `muscledecode/model/types.py` amb **els mateixos noms de camps** (o avisa). 2) S'esborra `_model_stub.py`. 3) Es treuen els `try/except ImportError` de `tools/synthetic/phantom.py`, `quantification/_types.py`, `tests/unit/processing/r2_helpers.py` i `tests/unit/quantification/r3_quant_helpers.py`. | **Alt.** Vegeu C1: si el `model` real no té algun nom, el `try/except` torna en silenci al stub i es barregen dos jocs de tipus |
-| **P2** | El codi de producció importa de `tools/` | `muscledecode/processing/quantification/_types.py` | Conseqüència de P1 | Jaume | Quan es tregui P1, deixar només `from muscledecode.model.types import …`. El test `test_codi_de_produccio_no_importa_eines_de_proves_excepte_el_stub_provisional` s'ha d'endurir (cap import de `tools.`) | Mitjà: viola les regles de capes (7.1) i `tools/` no hauria d'anar a l'hospital |
+| **P1** | Còpia dels tipus de `model` (seccions 8.1–8.4: `Geometry`, `SeriesInfo`, `ImageVolume`, `MuscleId`, `MuscleMask`, `Estat`, `MotiuNoAvaluable`, `Mesura`) | `tools/synthetic/_model_stub.py`, servida per `tools/synthetic/tipus.py` (punt únic) | `r4/model-types` no existeix | Jordi crea `model`; Jaume i Pol netegen | 1) El Jordi publica `muscledecode/model/types.py` amb **els noms de `tipus.NOMS`** (o avisa). `tipus.py` l'agafa sol; si hi falta algun nom, `ImportError` amb la llista. 2) Tothom importa directament de `muscledecode.model.types`: `tools/synthetic/phantom.py`, `quantification/_types.py`, `tests/unit/processing/r2_helpers.py`, `tests/unit/quantification/r3_quant_helpers.py`. 3) S'esborren `tipus.py`, `_model_stub.py` i `tests/unit/synthetic/test_tipus.py`. | Mitjà (abans alt; vegeu C1, ja resolt) |
+| **P2** | El codi de producció importa de `tools/` (`tools.synthetic.tipus`) | `muscledecode/processing/quantification/_types.py` | Conseqüència de P1 | Jaume | Quan es tregui P1, deixar només `from muscledecode.model.types import …`. El test `test_codi_de_produccio_no_importa_eines_de_proves_excepte_els_tipus_provisionals` s'ha d'endurir (cap import de `tools.`) | Mitjà: viola les regles de capes (7.1) i `tools/` no hauria d'anar a l'hospital |
 | **P3** | 4 codis `no_avaluable` inventats: `MASCARA_NO_IDENTIFICABLE`, `MASCARA_INSUFICIENT`, `VALORS_NO_FINITS`, `DISTRIBUCIO_UNIMODAL` | `quantification/_codis.py` | L'esquema JSON de [PS] (12 codis) no el tenim; la secció 8.1 només en té 5 | Pol passa l'esquema; Jaume substitueix | Mapar cada codi a un de l'esquema, o afegir-lo a l'esquema amb acord de l'equip. Esborrar `_codis.py`. Actualitzar `test_codis_provisionals_son_strings_estables` | **Alt:** un validador jsonschema estricte rebutjarà el fingerprint (és intencionat, perquè no passi desapercebut) |
 | **P4** | Definició de focus: components connexos 2D per tall, connectivitat 8, `n_focus` = total de tots els talls, `focus_max_mm2` = el més gran | `quantification/fat_t1.py` (`_focus`) | [PS] només dona els noms `n_focus` i `focus_max_mm2` en un exemple | Pol confirma la definició de [PS] | Canviar `_focus` i el text de `params_focus["definicio"]`. Ajustar `test_focus_*` | Mitjà: el valor canvia molt segons la definició |
 | **P5** | Ĩ calculada amb les màscares de veritat del fantoma; I_fons = mediana del fons del tall | `tools/synthetic/relativa.py` | La normalització de producció (5.6) és de R2 i encara no existeix | Pol fa `relative_intensity_t1` | Quan existeixi, els tests de R3 la poden fer servir amb les referències de la segmentació. `relativa.py` es pot quedar com a eina de proves | Baix (només afecta proves). Vegeu C5 sobre mitjana/mediana del fons |
@@ -73,16 +76,23 @@ Coses que falten o que estan malament, encara que ara no fallin.
 
 | ID | Problema | Efecte | Qui | Com s'arregla |
 |---|---|---|---|---|
-| **A1** | No hi ha `pyproject.toml` | `pytest` sol no troba `tools` ni `muscledecode`. Només funciona `python -m pytest` des de l'arrel. La GitHub Action fallaria | Jordi (esquelet) | `pyproject.toml` amb `[tool.pytest.ini_options]` `pythonpath = ["."]` i `testpaths = ["tests"]`, i el paquet declarat |
-| **A2** | No hi ha llista de dependències | Cadascú instal·la a mà; versions diferents de les de l'hospital | Jordi | Dependències mínimes avui: `numpy`, `scipy`, `scikit-image` (R2: Otsu, finestres, correlació de fase; R3: Otsu). Per als tests: `pytest`; opcional `scikit-learn`. Fixar versions quan se sàpiga quin Python hi ha a l'hospital (Q3) |
+| **A1** | No hi ha `pyproject.toml` | ~~`pytest` sol no troba `tools` ni `muscledecode`~~ **Mitigat (rev. 2):** `conftest.py` buit a l'arrel; `pytest` funciona des de l'arrel. Des d'una altra carpeta encara falla | Jordi (esquelet) | `pyproject.toml` amb `[tool.pytest.ini_options]` `pythonpath = ["."]` i `testpaths = ["tests"]`, i el paquet declarat. Llavors es pot esborrar el `conftest.py` de l'arrel (si el Jordi també en crea un, conflicte add/add: fer `git pull` abans) |
+| **A2** | No hi ha llista de dependències | Cadascú instal·la a mà; versions diferents de les de l'hospital | Jordi | Dependències avui: `numpy`, `scipy`, `scikit-image`; `pydicom`, `pylibjpeg`, `pylibjpeg-libjpeg` (R1); `PySide6`, `pyqtgraph` (UI); amb les branques de R4: `jsonschema` ≥ 4 (cal `Draft202012Validator`), `jinja2`, `pyyaml`. Per als tests: `pytest`; opcional `scikit-learn`. **No** cal `pytest-flask` (abans xocava, A16). Fixar versions quan se sàpiga quin Python hi ha a l'hospital (Q3) |
 | **A3** | No hi ha GitHub Action | La regla 5 del flux de Git («tests a cada PR») no es compleix | Jordi | Workflow amb `python -m pytest` sobre Linux i, si pot ser, Windows (en Jaume treballa a Windows) |
 | **A4** | No hi ha `tests/security/` ni hook de pre-commit | Seguretat: cap test global de «no s'escriu res» ni bloqueig de `.dcm`/`.nii*` | Joan | Test de no escriptura de tota la cadena (com els de `test_r2_safety.py` i `test_fat_t1_seguretat.py`, però per a l'app) i hook de pre-commit (vegeu `MuscleDecode_Git_branques.md`) |
 | **A5** | El primer commit de `main` no va ser l'esquelet del Jordi | El document de branques diu que l'esquelet havia d'anar primer; ara cada branca crea els seus `__init__.py` | Jordi | Quan pugi l'esquelet, fer `git pull` abans; `muscledecode/__init__.py` i `muscledecode/processing/__init__.py` ja existeixen (buits) i **no s'han de tornar a crear** (conflicte add/add) |
-| **A6** | La còpia del document mestre al projecte de Claude està desactualitzada | Hi surten els rols «per assignar» i no hi ha els noms | Jaume | Tornar a pujar el document mestre (l'última pujada va fallar per mida) |
-| **A7** | `docs/r2_fusio_estacions_qc.md` diu que R2 està apilada sobre `r3/synthetic-phantom`, que «encara no és a `main`» | Informació obsoleta | Pol | Treure la línia |
+| ~~**A6**~~ | ~~La còpia del document mestre al projecte de Claude està desactualitzada~~ | **Resolt (rev. 2):** pujada la versió amb els noms | — | — |
+| ~~**A7**~~ | ~~`docs/r2_fusio_estacions_qc.md` diu que R2 està apilada sobre `r3/synthetic-phantom`~~ | **Resolt (rev. 2):** línia treta. ⚠ És un fitxer del Pol: que ho revisi a la PR | — | — |
 | **A8** | El `README.md` de l'arrel està en anglès i és d'una sola línia | La resta de documentació és en català; no explica com executar res | Equip | Decidir idioma; afegir instal·lació i `python -m pytest` |
-| **A9** | El document de branques diu `git pull --rebase`; a la pràctica s'ha fet `merge` | Inconsistència | Jaume | Afegir-hi que, si la branca ja és a GitHub, es fa `git merge origin/main` (sense `push --force`) |
-| **A10** | Les branques ja fusionades queden a GitHub (`r2/fuse-qc`) | Soroll | Cadascú | «Delete branch» a la PR i `git fetch --prune` |
+| ~~**A9**~~ | ~~El document de branques diu `git pull --rebase`; a la pràctica s'ha fet `merge`~~ | **Resolt (rev. 2):** document de branques actualitzat (rebase/merge, com esborrar branques, comprovar el merge, estat de les primeres branques) | — | — |
+| **A10** | Les branques ja fusionades queden a GitHub (`r3/fat-t1`, `r3/docs-provisionals`) | Soroll | Cadascú | «Delete branch» a la PR i `git fetch --prune` |
+| ~~**A11**~~ | ~~La GMM de greix T1 triga minuts amb milions de vòxels (EM exacte; 4 s per cada 100 000 vòxels quan no convergeix)~~ | **Resolt (rev. 2):** EM sobre histograma de 4096 bins a partir de 50 000 vòxels; mateixos resultats (±0,001) en dècimes de segon | — | — |
+| ~~**A12**~~ | ~~`fat_t1` acceptava `ajust` amb `abast="muscul"` i l'ignorava en silenci~~ | **Resolt (rev. 2):** ara dona `ValueError` | — | — |
+| ~~**A13**~~ | ~~`n_focus` i `focus_max_mm2` compartien el mateix diccionari `parametres` (canviar-ne un canviava l'altre)~~ | **Resolt (rev. 2):** còpies independents | — | — |
+| ~~**A14**~~ | ~~`PhantomMuscle(talls=(None, 2))` donava `TypeError` en lloc de `ValueError`~~ | **Resolt (rev. 2)** | — | — |
+| ~~**A16**~~ | ~~Els tests d'`app` del Joan fallaven si hi ha el connector `pytest-flask` instal·lat (es segresta una fixture que es diu `app`)~~ | **Resolt (rev. 3):** la fixture es diu `app_ctx` | — | — |
+| ~~**A17**~~ | ~~**Seguretat:** el hook de pre-commit no bloquejava `INFORMACIÓ/casos/…` quan `tr` no passa «Ó» a minúscula (treballa per octets)~~ | **Resolt (rev. 3):** el patró és `informaci*/casos/*`. ⚠ Fitxer del Joan: que ho revisi | — | — |
+| **A15** | Avisos menors d'estil (ruff): `zip()` sense `strict=` al codi del Pol, imports no usats a tests antics | Cap efecte funcional | Cadascú, quan toqui el fitxer | `ruff check` quan hi hagi `pyproject.toml` |
 
 ---
 
@@ -90,7 +100,7 @@ Coses que falten o que estan malament, encara que ara no fallin.
 
 | ID | Entre | Problema | Proposta |
 |---|---|---|---|
-| **C1** | Tothom ↔ `model` (R4) | Els `try/except ImportError` canvien **tot** el joc de tipus al stub si falta **un sol** nom a `muscledecode.model.types`. Llavors uns mòduls fan servir els tipus reals i altres el stub. Com que `Estat` i `SequenceClass` són `str, Enum`, `==` encara funciona però `is` falla: `m.estat is Estat.AVALUABLE` donaria `False` al fingerprint | Quan arribi `model`: **treure els `try/except` el mateix dia** (P1), perquè qualsevol desajust falli fort. Fins llavors, el codi nou compara amb `==` o amb `.value` |
+| ~~**C1**~~ | Tothom ↔ `model` (R4). Rev. 3: també `io` del Joan (`muscledecode/io/_model.py`) passa per `tipus.py`, i s'hi ha afegit `Study` (secció 8.2) | ~~Els `try/except ImportError` canviaven en silenci al stub si faltava un nom; es podien barrejar dos jocs de tipus (`is` fallaria)~~ | **Resolt (rev. 2):** tots els consumidors (fantoma, quantificació, ajudes de tests de R2 i R3) passen per `tools/synthetic/tipus.py`, que agafa el `model` real si existeix i **falla amb `ImportError`** si hi falta algun nom. Provat amb un `model` fals complet i incomplet (`test_tipus.py`). ⚠ `r2_helpers.py` és del Pol: que ho revisi |
 | **C2** | R2 ↔ R4 | `mask_to_geometry(mask, target, shape)` necessita `shape` perquè `Geometry` no porta la mida de la graella | Decidir si `Geometry` porta `shape` (canvi de contracte, PR `r4/model-…` revisada pels quatre) o si s'accepta la signatura del Pol |
 | **C3** | R2 ↔ R4 | `FusedVolume` i `QCReport` tenen camps extra respecte de la proposta 9.2 (`talls_per_estacio`, `residu_z_mm`, `ajust_intensitat`, `moviment_detall`; `metriques`, `no_avaluat`, `parametres`) | Acceptar-los (tenen valor per defecte i són traçabilitat) i reflectir-los al document mestre |
 | **C4** | R3 ↔ R4 | `fat_t1` retorna `ResultatGreixT1` (P6) | Vegeu P6 |
@@ -105,6 +115,9 @@ Coses que falten o que estan malament, encara que ara no fallin.
 | **C13** | R2 | `capacitats["volum"]` és `True` també si només hi ha `DIXON_FF` (un mapa, no una imatge ponderada) | Pol: revisar si és intencionat |
 | **C14** | Convenció de geometria | `ImageVolume.data` = (z, y, x); afí sobre (i, j, k) = (x, y, z); `spacing_mm` = (dx, dy, dz). El Pol i el Jaume la fan servir igual i és aïllada a `preproc/_geometry.py` | Jordi: fixar-la a `model/types.py` (docstring + test). La secció 8.2 no la fixa |
 | **C15** | Windows ↔ Linux | Tots els tests s'han passat a Linux. El Jaume treballa a Windows (finals de línia CRLF, camins) | Passar `python -m pytest` a Windows abans de cada PR; afegir Windows a la GitHub Action (A3) |
+| ~~**C17**~~ | Tests de tots els rols ↔ Windows i paquets d'usuari | ~~Els tests que executen `python -I` en un procés net fallaven a Windows (sense `SYSTEMROOT`: «_Py_HashRandomization_Init») i amb paquets instal·lats a l'usuari (sempre amb el Python de la Microsoft Store: no trobava numpy)~~ | **Resolt (rev. 3) a `main`:** `tools/subproces_net.py` (procés net amb el mateix `sys.path` que pytest i les variables imprescindibles de Windows); fet servir als tests de seguretat i d'`app` del Joan. ⚠ **Les branques `r4/*` del Jordi encara tenen 4 tests amb `python -I` directe** (`test_no_disk_writes_r4`, `test_model_layering`, `test_fingerprint_layering`, `test_review_report_layering`): fallaran igual a Windows. Cal que facin servir `executa_python_net` |
+| **C18** | R3 ↔ R4 (**bloqueja el merge de R4**) | El `Mesura` real del Jordi només accepta els 5 codis de `MotiuNoAvaluable` i rebutja (`TypeError`) els 4 codis provisionals de `fat_t1` (P3). Simulant la fusió de `r4/integracio`: **10 tests de greix T1 fallen** | Decisió D8 abans de fusionar R4 |
+| **C16** | R2 ↔ R3 ↔ R1 (memòria) | Cada `MuscleMask` porta un array booleà del **volum sencer**. Amb dades reals (≈165 × 294 × 448 vòxels i 34 músculs × 2 costats) són ≈1,5 GB només de màscares | Jordi + Pol: decidir si `MuscleMask` guarda la caixa (retall + offset) o si hi ha un mapa d'etiquetes únic. `fat_t1` ja treballa dins de la caixa de cada múscul i guarda el mapa de probabilitat retallat |
 
 ---
 
@@ -134,6 +147,7 @@ Números que són al codi però que **no surten de cap document**. Tots estan ma
 | **D4** | Com es marquen els límits 0/1 i 4/5 de Mercuri mentre no estiguin calibrats | `LLINDAR_NO_CALIBRAT` · rang «0–1» com proposava [RD] | — (bloqueja `domain/grading`) | Equip |
 | **D5** | Qui aplica els efectes del QC a les mesures (C9) | `app` · fingerprint | Una taula única «incidència → mesures → codi», al fingerprint (R4) | Joan + Jordi |
 | **D6** | Reformatació per talls oblics i comprovacions de QC sense definició (P10, P11) | Implementar amb criteri propi · descartar i declarar-ho | Declarar-ho com a limitació si no hi ha criteri abans de la fita P2 | Pol + equip |
+| **D8** | Què fer amb els 4 codis provisionals de `fat_t1` (C18) quan entri el `model` real | (a) Afegir-los a `MotiuNoAvaluable` del Jordi, marcats com a provisionals fins tenir l'esquema · (b) mapar-los a codis existents (cap encaixa: seria inventar-ne el significat) · (c) esperar l'esquema de [PS] | **(a)**: és l'opció de P3 («afegir-lo a l'esquema amb acord de l'equip») i manté el principi de fallar en tancat. Cal el sí del Jordi i del Pol | Jordi + Pol + Jaume |
 | **D7** | Idioma del codi i de la documentació | Català · anglès | Mantenir el català (tota la documentació ja ho és), excepte el README públic si cal | Equip |
 
 ---
@@ -159,16 +173,19 @@ Les de la secció 15.1 del document mestre continuen obertes. Les que afecten di
 
 ### Jordi (R4) — el més urgent: bloqueja la integració de tothom
 
-- [ ] `muscledecode/model/types.py` amb els noms del stub (P1). Fixar-hi la convenció de geometria (C14).
+- [ ] `muscledecode/model/types.py` amb els noms de `tools/synthetic/tipus.NOMS` (P1). Fixar-hi la convenció de geometria (C14). Pots comprovar la compatibilitat amb `python -m pytest tests/unit/synthetic/test_tipus.py`.
+- [ ] Decidir com es guarden les màscares (C16).
 - [ ] Decidir `shape` a `Geometry` (C2), `"sintetic"` a `FontMascara` (P8) i la direcció de fase a `SeriesInfo` (C7).
 - [ ] `pyproject.toml` amb `pythonpath = ["."]` (A1), dependències (A2), GitHub Action Linux + Windows (A3).
 - [ ] **No** tornar a crear `muscledecode/__init__.py` ni `muscledecode/processing/__init__.py` (A5).
 - [ ] Decidir com rep el fingerprint `ResultatGreixT1` (P6, C4).
+- [ ] **Abans de fusionar `r4/integracio`:** decidir D8 (C18) i canviar els 4 tests amb `python -I` per `tools.subproces_net.executa_python_net` (C17). Prova de fusió feta el 12/12: sense conflictes de Git; 973 tests passen i 14 fallen per aquests dos motius.
 
 ### Joan (R1)
 
 - [ ] `io.read_study` en memòria, amb `gruix_tall_mm` des de `SliceThickness` (C8) i blocs encadenats quan la z es reinicia (P12).
-- [ ] `tests/security/` i hook de pre-commit (A4).
+- [x] ~~`tests/security/` i hook de pre-commit (A4).~~ Fet (PR #5–#8).
+- [ ] Revisar a la PR de `r3/revisio` els canvis als teus fitxers: `tests/security/test_no_disk_writes.py` i `tests/unit/app/test_app_core.py` (C17, A16), `config/git-hooks/pre-commit` (A17) i `muscledecode/io/_model.py` (C1).
 - [ ] Esquelet d'`app` i `ui`. Proposta per a D5.
 
 ### Pol (R2)
@@ -176,15 +193,16 @@ Les de la secció 15.1 del document mestre continuen obertes. Les que afecten di
 - [ ] Passar l'esquema JSON i la definició de focus (Q1, Q2).
 - [ ] `n4_correct` i `relative_intensity_t1` (P5, C5, C6). Conservar els `NaN` (C12).
 - [ ] Un primer segmentador (`ExpertImportSegmenter`) que importi les màscares del fantoma: amb això ja es pot fer la cadena sencera sobre sintètics.
-- [ ] Revisar `capacitats["volum"]` (C13) i treure la línia obsoleta del document (A7).
+- [ ] Revisar `capacitats["volum"]` (C13).
+- [ ] Revisar a la PR de `r3/revisio` els dos canvis als teus fitxers: la línia treta del document (A7) i l'import de `r2_helpers.py` (C1).
 
 ### Jaume (R3)
 
 - [ ] Proposar D1 a l'equip i, quan es decideixi, canviar els valors per defecte (P7).
 - [ ] Substituir els codis provisionals quan arribi l'esquema (P3) i la definició de focus (P4).
-- [ ] Quan arribi `model`: treure el stub i els `try/except` (P1, P2).
+- [ ] Quan arribi `model`: canviar els imports i esborrar `tipus.py` i el stub (P1, P2).
 - [ ] Següent: `domain/grading` (Mercuri; bloquejat per D4), distribució espacial, volum i asimetria.
-- [ ] Tornar a pujar el document mestre al projecte (A6) i actualitzar el document de branques (A9).
+- [x] ~~Tornar a pujar el document mestre al projecte (A6) i actualitzar el document de branques (A9).~~
 
 ---
 
@@ -193,3 +211,27 @@ Les de la secció 15.1 del document mestre continuen obertes. Les que afecten di
 - Va a `docs/provisionals_i_compatibilitat.md` i al projecte de Claude.
 - Quan una PR resol un element, **la mateixa PR** el marca com a resolt (~~ratllat~~ i data) o l'esborra.
 - Elements nous: el següent número lliure de cada lletra. No es reutilitzen números.
+
+---
+
+## 9. Registre de canvis
+
+### Revisió 2 · 12/12/2026 · branca `r3/revisio` (Jaume, amb Claude)
+
+Revisió de tot el codi de `main` (R2 i R3): lectura manual, `ruff`, tests amb `-W error`, tests amb versions antigues (Python 3.10, NumPy 1.26, SciPy 1.11, scikit-image 0.22), prova de rendiment amb mida realista.
+
+- **Codi del Pol (R2):** no s'hi ha trobat cap error funcional. Només avisos d'estil (A15) i els punts de compatibilitat ja llistats (C2, C3, C13).
+- **Errors trobats i arreglats a R3:** rendiment de la GMM (A11: l'ajust conjunt amb 2 milions de vòxels passa de minuts a 0,6 s), `ajust` ignorat (A12), diccionari compartit (A13), excepció de tipus incorrecte al fantoma (A14).
+- **Verificació:** 462 tests en verd (també amb `-W error` i amb `pytest` sol); 460 + 2 saltats amb Python 3.10, NumPy 1.26, SciPy 1.11 i scikit-image 0.22 (sense scikit-learn). La taula de comparació de mètodes no canvia.
+- **Incompatibilitats resoltes:** C1 (punt únic dels tipus, `tools/synthetic/tipus.py`), A1 mitigat (`conftest.py` a l'arrel), A6, A7, A9.
+- **Nou:** C16 (memòria de les màscares).
+- **Tocat fora de les carpetes de R3** (cal que el Pol ho revisi a la PR): `docs/r2_fusio_estacions_qc.md` (una línia obsoleta) i `tests/unit/processing/r2_helpers.py` (import dels tipus). Fitxer nou a l'arrel: `conftest.py`.
+
+### Revisió 3 · 12/12/2026 · branca `r3/revisio` (Jaume, amb Claude)
+
+Origen: `python -m pytest` a Windows (Python 3.10 de la Microsoft Store) donava 11 fallades i 8 errors als tests d'`app` i de seguretat del Joan.
+
+- **Causes i arreglos:** (1) els tests en procés net perdien `SYSTEMROOT` i els paquets de l'usuari → `tools/subproces_net.py` (C17); (2) el connector `pytest-flask` instal·lat a l'ordinador segrestava la fixture `app` → `app_ctx` (A16, reproduït i verificat amb `pytest-flask` instal·lat); (3) `io` importava el stub directament → passa per `tipus.py`, amb `Study` (C1).
+- **Error de seguretat trobat de passada:** el hook de pre-commit no bloquejava `INFORMACIÓ/casos/` en entorns on `tr` no converteix «Ó» (A17).
+- **Prova de fusió amb `r4/integracio` (Jordi):** sense conflictes; 14 tests fallen (C17 a les seves branques i C18). Nova decisió D8.
+- **Verificació a Linux:** 591 tests passen i 8 se salten (UI sense PySide6). Falta confirmar-ho a Windows.
