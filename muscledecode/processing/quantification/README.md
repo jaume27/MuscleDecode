@@ -1,0 +1,104 @@
+# Quantificació del greix en T1 (R3 · Jaume)
+
+Branca `r3/fat-t1`. Secció **5.7** (fórmules), **5.6** (Ĩ) i **9.3** (interfície i proves) del document mestre.
+
+## Què fa
+
+Per a cada múscul, a partir del T1 **relatiu** Ĩ (0 ≈ fons, 1 ≈ mediana del greix subcutani del mateix tall):
+
+| Mesura | Unitat | Què és |
+|---|---|---|
+| `fraccio_area_greix_t1` | % | Fracció d'àrea amb senyal de greix. **No és PDFF**: mai s'anomena «fracció de greix» a l'informe |
+| `n_focus` | focus | Nombre de focus de greix (definició **provisional**, vegeu més avall) |
+| `focus_max_mm2` | mm² | Àrea del focus més gran (provisional) |
+
+Cada valor és una `Mesura` (secció 8.4) amb mètode, paràmetres i `criteri_ref`. Si no es pot mesurar: `no_avaluable` amb codi i motiu. El mapa de probabilitat de greix es queda **en memòria** (`ResultatGreixT1.prob_greix`, retallat a la caixa del múscul). No s'escriu res al disc.
+
+```python
+from muscledecode.processing.quantification import fat_t1_tots
+
+res = fat_t1_tots(rel, mascares, "gmm2", focus_min_mm2=…,          # obligatori, sense valor per defecte
+                  abast="conjunt", ancorar_greix=True, variancia_comuna=True)
+res["cuixa.vast_lateral.D"].mesures["fraccio_area_greix_t1"].valor
+```
+
+`rel` ha de ser Ĩ, **calculat per R2** (Pol) sobre la imatge amb N4 i sense NLM. Aquest mòdul no el calcula. Per als tests hi ha `tools/synthetic/relativa.py`, que el calcula amb les màscares de veritat del fantoma.
+
+## Mètodes
+
+| `metode` | Font | Paràmetres obligatoris |
+|---|---|---|
+| `gmm2` (principal) | [PS 3.3] | — |
+| `gmm2_suau` | [GA §4] H_GMM | — |
+| `llindar` | [GA §4] H_T1 | `llindar` (T sobre Ĩ) |
+| `otsu` | [GA §4] | — (`nbins` = 256, el de skimage) |
+| `midgrey` | [GA §4], Lawal 2021 adaptat a múscul | `radi_mm`, `constant_c`, `finestra` |
+| `lineal` | [RD §8.1] | `mu_muscul` o una GMM |
+
+Opcions de la GMM (decisió de l'equip: implementar-les totes i comparar):
+
+- `abast="muscul"`: un ajust per múscul (lectura literal de [PS]).
+- `abast="conjunt"`: un sol ajust amb tots els músculs avaluables.
+- `ancorar_greix=True`: la mitjana del greix es fixa a Ĩ = 1 ([RD §8.1]).
+- `variancia_comuna=True`: una sola variància per als dos components (GMM *tied*).
+
+**Valors per defecte = lectura literal de [PS]** (`gmm2`, per múscul, sense ancoratge, variàncies lliures). Segons la comparació de sota, **no és la millor opció**. Cal decidir-ho amb l'equip (vegeu «Decisions pendents»).
+
+## Comparació sobre fantomes (12/12/2026)
+
+`python -m tools.synthetic.comparacio_greix_t1 --llavors 3`. Error absolut mitjà / màxim en punts percentuals; 3 fantomes × 16 músculs per escenari.
+
+| Mètode | soroll 2 % | soroll 5 % | soroll 10 % | 5 % + biaix 30 % sense N4 | 5 %, intermuscular = múscul |
+|---|---|---|---|---|---|
+| gmm2 · múscul (per defecte, [PS] literal) | 15.3 / 21.0 | 10.1 / 19.9 | 2.6 / 11.3 (9 NA) | 10.2 / 22.7 | 5.1 / 11.2 (12 NA) |
+| gmm2 · múscul · ancorat | 6.9 / 18.8 | 3.2 / 10.2 | 1.4 / 5.6 | 3.4 / 15.4 | 3.8 / 13.9 |
+| gmm2 · múscul · ancorat · var. comuna | 0.9 / 3.5 | 0.9 / 2.8 | 1.0 / 3.3 | 1.1 / 5.5 | 1.1 / 4.2 |
+| gmm2 · conjunt | 16.2 / 20.8 | 7.6 / 13.6 | 1.4 / 5.0 | 7.1 / 12.8 | 3.8 / 8.1 |
+| gmm2 · conjunt · var. comuna | 0.5 / 1.4 | 0.4 / 1.3 | 0.8 / 3.2 | 0.6 / 2.6 | 0.5 / 2.2 |
+| gmm2 · conjunt · ancorat | 15.7 / 20.1 | 4.5 / 11.0 | 0.9 / 2.7 | 3.6 / 8.3 | 3.4 / 7.1 |
+| **gmm2 · conjunt · ancorat · var. comuna** | **0.8 / 2.8** | **0.7 / 1.9** | **0.9 / 2.6** | **1.0 / 5.1** | **0.9 / 3.1** |
+| gmm2_suau · conjunt · ancorat · var. comuna | 0.7 / 2.4 | 0.7 / 2.0 | 1.0 / 2.4 | 1.0 / 4.5 | 0.9 / 2.9 |
+| lineal · μ de la GMM conjunta ancorada | 1.7 / 3.9 | 2.1 / 4.7 | 3.3 / 7.5 | 2.7 / 6.0 | 1.6 / 3.9 |
+| llindar T = 0,65 (valor de prova) | 0.5 / 1.4 | 0.4 / 1.3 | 0.9 / 2.7 | 0.7 / 3.7 | 0.7 / 2.4 |
+| otsu | 5.5 / 19.1 | 6.0 / 23.4 | 13.4 / 48.4 | 6.5 / 30.9 | 14.2 / 57.4 |
+| midgrey r = 15 mm, C = 0 (valors de prova) | 3.3 / 9.2 | 1.6 / 4.4 | 0.9 / 2.6 | 1.5 / 3.8 | 1.2 / 2.9 |
+
+**⚠ Limitació important:** el fantoma només té dues intensitats pures (múscul 0,3 i greix 1,0). Per això el llindar a 0,65 (el punt mig exacte) surt tan bé: **no es pot extrapolar a imatges reals**. La taula serveix per comparar mètodes entre ells, no per prometre un error.
+
+### Troballes
+
+1. **El volum parcial trenca la GMM amb variàncies lliures.** Els vòxels de la vora (barreja múscul–greix) queden entre les dues classes. El component de greix es fa ample (σ ≈ 0,25) i se'ls emporta: la frontera de decisió baixa fins a Ĩ ≈ 0,36 i la fracció surt inflada fins a +20 punts. Per això el BIC hi prefereix **3** components (múscul, barreja, greix), tal com avisava la secció 5.7 («comprovar si calen 2 o 3 components»). Amb **variància comuna**, la frontera queda al mig i l'error baixa a ~1 punt.
+2. **Ancorar el greix a Ĩ = 1 evita inventar greix als músculs sans.** Sense ancoratge, un múscul sa ajustat sol surt `no_avaluable` (DISTRIBUCIO_UNIMODAL) o amb greix fals.
+3. **Otsu és el pitjor**, sobretot en músculs sans: hi separa artificialment una distribució unimodal (secció 5.7 ja ho deia).
+4. **MidGrey depèn molt de C:** en una zona uniforme, màx = mín i, amb C = 0, cap vòxel és greix; amb C > 0, tots ho són. Als fantomes funciona perquè el soroll eixampla el màx − mín. El radi i la C s'han de verificar (no els hem inventat: són obligatoris).
+5. **El contorn pesa més que el mètode.** Dilatar la màscara 1 píxel cap al greix intermuscular afegeix ~+17 punts; 2 píxels, ~+30. Erosionar 1 píxel dona ~4 punts d'error mitjà, sobretot als músculs amb greix perifèric. La qualitat de la segmentació (R2) és crítica. Per a Dixon, la secció 5.8 ja preveu erosionar 1 vòxel; per a T1 no hi ha res decidit.
+6. **El biaix en pla sense N4** afegeix poc error amb la configuració recomanada (màxim ~5 punts), perquè Ĩ ja treu el biaix constant de cada tall. Quan el Pol tingui N4, cal tornar-ho a mesurar.
+
+## Decisions declarades (detalls d'implementació)
+
+- GMM 1D pròpia (`gmm1d.py`), perquè scikit-learn no pot fixar una mitjana. Els tests la comparen amb scikit-learn.
+- **Classificació monòtona:** Ĩ ≤ μ_múscul → múscul; Ĩ ≥ μ_greix → greix.
+- Els vòxels amb Ĩ no finita s'exclouen i es compten a `parametres`.
+- Fracció del múscul = Σ A_k·f_k / Σ A_k ([RD]); amb píxel constant, equival a comptar vòxels.
+- MidGrey: màxim i mínim sobre el tall sencer (com ImageJ), vores `nearest`, greix = brillant.
+- Músculs amb < 10 vòxels → `no_avaluable` (secció 9.3).
+
+## Provisionals (s'han de substituir)
+
+| Què | On | Quan es treu |
+|---|---|---|
+| Tipus `Mesura`, `Estat`… | `_types.py` → `tools/synthetic/_model_stub.py` | Quan el Jordi fusioni `r4/model-types` |
+| Codis `MASCARA_NO_IDENTIFICABLE`, `MASCARA_INSUFICIENT`, `VALORS_NO_FINITS`, `DISTRIBUCIO_UNIMODAL` | `_codis.py` | Quan tinguem l'esquema JSON de [PS] (12 codis) |
+| Definició de focus: components connexos 2D per tall, connectivitat 8, `n_focus` = total, `focus_max_mm2` = el més gran, mida mínima obligatòria | `fat_t1.py` | Quan el Pol confirmi la definició de [PS] |
+| Ĩ dels tests a partir de la veritat del fantoma | `tools/synthetic/relativa.py` | Quan el Pol tingui la normalització (5.6) |
+
+## Decisions pendents (equip)
+
+1. **Configuració per defecte de la GMM.** Proposta segons els fantomes: `abast="conjunt"`, `ancorar_greix=True`, `variancia_comuna=True`. És una desviació de la lectura literal de [PS] i cal validar-la amb dades reals.
+2. **`focus_min_mm2`**: quin valor? No n'hi ha cap al document.
+3. **T del llindar, radi i C de MidGrey**: verificar abans de fer-los servir com a comparadors (els de la taula són valors de prova).
+4. **Erosió de la màscara en T1** (com la d'1 vòxel de la PDFF a 5.8)?
+
+## Tests
+
+`tests/unit/quantification/` (156 tests): `test_gmm1d.py` (EM, scikit-learn, BIC, mitjana fixa, variància comuna), `test_fat_t1_api.py` (contracte, validació, `no_avaluable`, immutabilitat), `test_fat_t1_metodes.py` (resultats exactes a mà, MidGrey, focus), `test_fat_t1_fantoma.py` (exactitud, patrons, gradients, errors de contorn), `test_fat_t1_seguretat.py` (no escriu ni obre la xarxa), `test_integracio_r2_r3.py` (fusió i QC del Pol + greix T1).
