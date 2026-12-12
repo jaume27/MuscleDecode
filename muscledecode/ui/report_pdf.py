@@ -76,7 +76,7 @@ def _body_of(report_html: str) -> str:
 
 
 def build_report_html(session, report_html: str, *, image: bool = True, versio: str = "",
-                      ara: Optional[datetime] = None) -> str:
+                      ara: Optional[datetime] = None, extra_html: str = "") -> str:
     """Document complet per al metge. `report_html` és l'HTML de ``BuildReport`` (format «html»)."""
     s = session
     ara = ara or datetime.now()
@@ -109,7 +109,7 @@ def build_report_html(session, report_html: str, *, image: bool = True, versio: 
               f"<tr><th>Músculs a l'empremta</th><td>{len(files)}</td></tr>",
               "<tr><th>Troballes revisades</th><td>"
               + (", ".join(f"{n} {_ESTATS.get(k, k)}" for k, n in sorted(estats.items())) or "cap") + "</td></tr>",
-              "</table>"]
+              "</table>", extra_html]
     if image:
         parts.append(f"<h2>Imatge de referència</h2><p><img src='{IMATGE_URL}' width='420'></p>"
                      "<p class='meta'>Tall amb més superfície muscular, amb els contorns de cada múscul. "
@@ -150,7 +150,7 @@ _DECISIONS = {"acceptada": "acceptada", "rebutjada": "rebutjada", "no_avaluable"
 
 
 def build_compartments_html(session, *, image: bool = True, versio: str = "",
-                            ara: Optional[datetime] = None) -> str:
+                            ara: Optional[datetime] = None, extra_html: str = "") -> str:
     """JO-15 · Informe dels compartiments de cuixa revisats pel metge (via sense contorns per múscul).
 
     Només hi surten mesures C2 (JA-15) de la versió de contorns que el metge ha revisat. Una regió
@@ -189,6 +189,7 @@ def build_compartments_html(session, *, image: bool = True, versio: str = "",
                  f"<tr><th>Talls amb omissions</th><td>{len(p.omissions)}</td></tr>"
                  f"<tr><th>Esquema de resultats</th><td>{_e(c2.versio_esquema)}"
                  + (" · PROVISIONAL" if getattr(c2, "provisional", False) else "") + "</td></tr></table>")
+    parts.append(extra_html)
     if image:
         parts.append(f"<h2>Imatge de referència</h2><p><img src='{IMATGE_URL}' width='420'></p>"
                      "<p class='meta'>Tall amb més superfície dels compartiments, amb els contorns revisats. "
@@ -238,6 +239,149 @@ def build_compartments_html(session, *, image: bool = True, versio: str = "",
     return "".join(parts)
 
 
+# --- Interfície simple: taula per múscul, heatmap i perfil a l'informe ----------------------------------
+HEAT_URL = "img://heatmap"
+PERFIL_URL = "img://perfil"
+
+
+def _gray(data: np.ndarray, aff: np.ndarray, k: int):
+    ss = screen_slice(data, aff, k)
+    lo, hi = auto_levels(data)
+    g = np.clip((np.nan_to_num(ss.image) - lo) / max(hi - lo, 1e-6), 0, 1)
+    return ss, np.repeat((g * 255).astype(np.uint8)[..., None], 3, axis=2)
+
+
+def _aspect(rgb: np.ndarray, ss) -> np.ndarray:
+    py, px = ss.pixel_mm[1], ss.pixel_mm[0]
+    if abs(py - px) > 1e-6:
+        rgb = np.repeat(rgb, max(1, int(round(py / px))), axis=0)
+    return np.ascontiguousarray(rgb)
+
+
+def heat_slice_rgb(session) -> Optional[np.ndarray]:
+    """Tall amb més múscul mesurat, amb el heatmap de greix a sobre (RGB uint8)."""
+    from muscledecode.app.usecases.study_summary import mapa_greix, volum_base
+    from muscledecode.ui.widgets.display import heat_rgb
+    base, heat = volum_base(session), mapa_greix(session)
+    if base is None or heat is None or heat.shape != base.data.shape:
+        return None
+    data, aff = np.asarray(base.data), np.asarray(base.geometry.affine_ras, dtype=float)
+    k = int(np.argmax(np.isfinite(heat).reshape(heat.shape[0], -1).sum(axis=1)))
+    ss, rgb = _gray(data, aff, k)
+    h = mask_slice(heat, k, ss.flip_x, ss.flip_y)
+    ok = np.isfinite(h)
+    col = heat_rgb(h).astype(np.float32)
+    rgb = rgb.astype(np.float32)
+    rgb[ok] = 0.35 * rgb[ok] + 0.65 * col[ok]
+    return _aspect(rgb.astype(np.uint8), ss)
+
+
+def profile_rgb(talls, d, e, w: int = 900, h: int = 300) -> np.ndarray:
+    """Gràfica del % de greix per tall (dreta blau, esquerra taronja), dibuixada en memòria."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen
+
+    img = QImage(w, h, QImage.Format.Format_RGB888)
+    img.fill(QColor("white"))
+    qp = QPainter(img)
+    qp.setRenderHint(QPainter.RenderHint.Antialiasing)
+    qp.setFont(QFont("Segoe UI", 9))
+    l, r, t, b = 52, 16, 14, 40
+    pw, ph = w - l - r, h - t - b
+    x = np.asarray(talls, dtype=float) + 1
+    x0, x1 = (x.min(), x.max()) if len(x) > 1 else (x[0] - 1, x[0] + 1)
+    def px(xv, yv):
+        return QPointF(l + (xv - x0) / max(x1 - x0, 1e-6) * pw, t + (1 - yv / 100.0) * ph)
+    qp.setPen(QPen(QColor("#d5dade"), 1))
+    for yv in (0, 25, 50, 75, 100):
+        p = px(x0, yv)
+        qp.drawLine(QPointF(l, p.y()), QPointF(l + pw, p.y()))
+        qp.setPen(QColor("#5e666d"))
+        qp.drawText(QRectF(0, p.y() - 8, l - 6, 16), int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter), f"{yv} %")
+        qp.setPen(QPen(QColor("#d5dade"), 1))
+    qp.setPen(QColor("#5e666d"))
+    for xv in x[:: max(1, len(x) // 10)]:
+        p = px(xv, 0)
+        qp.drawText(QRectF(p.x() - 15, t + ph + 4, 30, 16), int(Qt.AlignmentFlag.AlignCenter), str(int(xv)))
+    qp.drawText(QRectF(l, h - 18, pw, 16), int(Qt.AlignmentFlag.AlignCenter), "Tall (de dalt a baix de la cuixa)")
+    for vals, color, nom, ly in ((d, "#2F7FD0", "Dreta", 0), (e, "#E08A1E", "Esquerra", 1)):
+        qp.setPen(QPen(QColor(color), 2.4))
+        prev = None
+        for xv, yv in zip(x, np.asarray(vals, dtype=float)):
+            if not np.isfinite(yv):
+                prev = None
+                continue
+            p = px(xv, yv)
+            if prev is not None:
+                qp.drawLine(prev, p)
+            qp.drawEllipse(p, 2.5, 2.5)
+            prev = p
+        qp.drawLine(QPointF(l + pw - 110, t + 10 + 16 * ly), QPointF(l + pw - 88, t + 10 + 16 * ly))
+        qp.drawText(QPointF(l + pw - 82, t + 14 + 16 * ly), nom)
+    qp.end()
+    ptr = img.constBits()
+    arr = np.frombuffer(ptr, dtype=np.uint8, count=img.sizeInBytes()).reshape(h, img.bytesPerLine())
+    return np.ascontiguousarray(arr[:, : w * 3].reshape(h, w, 3))
+
+
+def study_images(session) -> dict[str, np.ndarray]:
+    from muscledecode.app.usecases.study_summary import perfil_greix
+    out = {}
+    heat = heat_slice_rgb(session)
+    if heat is not None:
+        out[HEAT_URL] = heat
+    perfil = perfil_greix(session)
+    if perfil is not None:
+        out[PERFIL_URL] = profile_rgb(*perfil)
+    return out
+
+
+def _c(x, unit="", dec=1) -> str:
+    return "n/a" if x is None else f"{x:.{dec}f}".replace(".", ",") + unit
+
+
+def study_section_html(session, images: Mapping[str, np.ndarray], *, table: bool = True) -> str:
+    """Secció «Resultats per múscul» (taula D/E), heatmap i perfil de greix."""
+    from muscledecode.app.usecases.study_summary import resum_estudi
+    from muscledecode.ui.widgets.display import heat_rgb
+    resum = resum_estudi(session)
+    parts = []
+    if table and resum.files:
+        parts.append("<h2>Resultats per múscul</h2><p class='meta'>Greix = proporció de l'àrea del múscul amb "
+                     "senyal de greix en T1 (%, no és PDFF). D − E en punts percentuals. Grau = Mercuri-equivalent "
+                     "derivat (n/a si queda fora dels llindars calibrats).</p><table><tr><th>Múscul</th>"
+                     "<th>Greix D</th><th>Greix E</th><th>D − E</th><th>Grau D</th><th>Grau E</th>"
+                     "<th>Volum D (cm³)</th><th>Volum E (cm³)</th></tr>")
+        for f in resum.files:
+            cells = []
+            for c in (f.d, f.e):
+                if c.greix_pct is None:
+                    cells.append("<td align='center'><i>n/a</i></td>")
+                else:
+                    r, g, b = (int(v) for v in heat_rgb(np.array([c.greix_pct / 100.0]))[0])
+                    cells.append(f"<td align='right' style='background:rgb({(r + 510) // 3},{(g + 510) // 3},"
+                                 f"{(b + 510) // 3})'>{_c(c.greix_pct, ' %')}</td>")
+            dif = f.diferencia_pp
+            difc = "—" if dif is None else (("+" if dif > 0 else "") + _c(dif))
+            bold = dif is not None and abs(dif) >= 10
+            parts.append(f"<tr><td>{_e(f.nom)}</td>{''.join(cells)}<td align='right'>"
+                         + (f"<b>{difc}</b>" if bold else difc) + "</td>"
+                         f"<td align='center'>{f.d.grau if f.d.grau is not None else 'n/a'}</td>"
+                         f"<td align='center'>{f.e.grau if f.e.grau is not None else 'n/a'}</td>"
+                         f"<td align='right'>{_c(f.d.volum_cm3)}</td><td align='right'>{_c(f.e.volum_cm3)}</td></tr>")
+        parts.append("</table>")
+        md, me = resum.mitjana
+        if md is not None and me is not None:
+            parts.append(f"<p>Mitjana de greix: dreta <b>{_c(md, ' %')}</b>, esquerra <b>{_c(me, ' %')}</b>.</p>")
+    if HEAT_URL in images:
+        parts.append(f"<h2>Mapa de greix (heatmap)</h2><p><img src='{HEAT_URL}' width='420'></p>"
+                     "<p class='meta'>Probabilitat de greix de cada vòxel de múscul: blau = múscul, groc = intermedi, "
+                     "vermell = greix. Convenció radiològica: la dreta del pacient és a l'esquerra de la imatge.</p>")
+    if PERFIL_URL in images:
+        parts.append(f"<h2>Greix al llarg de la cuixa</h2><p><img src='{PERFIL_URL}' width='520'></p>")
+    return "".join(parts)
+
+
 def qimage_from_rgb(rgb: np.ndarray):
     from PySide6.QtGui import QImage
 
@@ -246,19 +390,22 @@ def qimage_from_rgb(rgb: np.ndarray):
     return QImage(a.data, w, h, 3 * w, QImage.Format.Format_RGB888).copy()
 
 
-def make_document(html: str, image_rgb: Optional[np.ndarray] = None):
-    """QTextDocument amb l'HTML i la imatge de referència com a recurs (també per a la vista prèvia)."""
+def make_document(html: str, image_rgb: Optional[np.ndarray] = None, extra: Optional[Mapping[str, np.ndarray]] = None):
+    """QTextDocument amb l'HTML i les imatges com a recursos (també per a la vista prèvia)."""
     from PySide6.QtCore import QUrl
     from PySide6.QtGui import QTextDocument
 
     doc = QTextDocument()
     if image_rgb is not None:
         doc.addResource(QTextDocument.ResourceType.ImageResource, QUrl(IMATGE_URL), qimage_from_rgb(image_rgb))
+    for url, rgb in (extra or {}).items():
+        doc.addResource(QTextDocument.ResourceType.ImageResource, QUrl(url), qimage_from_rgb(rgb))
     doc.setHtml(html)
     return doc
 
 
-def render_pdf(html: str, image_rgb: Optional[np.ndarray] = None, title: str = "Informe de RM muscular") -> bytes:
+def render_pdf(html: str, image_rgb: Optional[np.ndarray] = None, title: str = "Informe de RM muscular",
+               extra: Optional[Mapping[str, np.ndarray]] = None) -> bytes:
     """PDF A4 en memòria (QBuffer): no toca el disc."""
     from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QMarginsF
     from PySide6.QtGui import QPageLayout, QPageSize, QPdfWriter
@@ -272,7 +419,7 @@ def render_pdf(html: str, image_rgb: Optional[np.ndarray] = None, title: str = "
     writer.setPageLayout(QPageLayout(QPageSize(QPageSize.PageSizeId.A4), QPageLayout.Orientation.Portrait,
                                      QMarginsF(16, 14, 16, 14), QPageLayout.Unit.Millimeter))
     writer.setResolution(150)
-    doc = make_document(html, image_rgb)
+    doc = make_document(html, image_rgb, extra)
     doc.print_(writer)
     del writer                                  # tanca el PDF
     buf.close()

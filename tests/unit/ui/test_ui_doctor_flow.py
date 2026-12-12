@@ -82,7 +82,10 @@ def test_folder_to_reviewed_pdf(qapp, win, pacient, tmp_path):
     ref = win.open_folder(pacient)
     _wait(qapp, win)
     assert ref.id_pseudonim == "pacient_01"
-    assert win.stack.currentIndex() == 1 and win.session.resultat["estat"] == "completa"   # sense clicar «Analitzar»
+    # sense clicar «Analitzar»: en acabar es mostra la pantalla «Estudi»; el flux expert segueix a sota
+    assert win.stack.currentWidget() is win.study and win.session.resultat["estat"] == "completa"
+    assert win.study.table.rowCount() > 0
+    win.show_expert()
     items = [win.study_list.list.item(i).text() for i in range(win.study_list.list.count())]
     assert items == ["pacient_01"] and "Cognom" not in rv.viewer.corner_text("sup_esq")
     n = len(win.session.findings)

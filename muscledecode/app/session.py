@@ -70,6 +70,8 @@ class Session:
     compartiments_historial: list = field(default_factory=list)
     compartiments_decisions: dict = field(default_factory=dict)
     compartiments_rev: int = 0
+    # Interfície simple: probabilitat de greix per vòxel de cada múscul (ResultatGreixT1), per al heatmap
+    mapes_greix: dict = field(default_factory=dict)
     # PO-14: d'on surten els contorns per múscul si l'estudi no en porta d'experts.
     # "expert" (per defecte) o "musclemap" (el metge ho ha demanat amb «Segmentar músculs»).
     font_contorns: str = "expert"
@@ -92,6 +94,7 @@ class Session:
         self.fused.clear()
         self.derived.clear()
         self.regions.clear()
+        self.mapes_greix.clear()
         self.findings.clear()
         self.decisions.clear()
         self.referencies.clear()
@@ -104,7 +107,7 @@ class Session:
     def clear(self) -> None:
         """Buida la sessió. Els contenidors es buiden in situ: qui en guardés una referència
         (una vista, un worker) tampoc no hi trobarà res."""
-        for d in (self.volumes, self.derived, self.masks, self.regions, self.findings, self.fused,
+        for d in (self.volumes, self.derived, self.masks, self.regions, self.mapes_greix, self.findings, self.fused,
                   self.anotacions, self.referencies_expertes, self.referencies):
             d.clear()
         for lst in (self.audit, self.incidencies_lectura, self.series_repetides, self.analisi):

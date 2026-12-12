@@ -1,0 +1,300 @@
+"""Pantalla «Estudi» (interfície simple): el resultat de l'anàlisi d'un pacient d'una ullada.
+
+    [ Pacient pacient_01 · estat ]                               [ Nou pacient ] [ Mode expert ]
+    ┌ imatge: músculs / heatmap de greix ┐┌ taula per múscul: greix D, E, D−E, grau, volum ┐
+    │                                     ││                                                │
+    │                                     │├ gràfica: % de greix per tall, dreta i esquerra ┤
+    └─────────────────────────────────────┘└────────────────────────────────────────────────┘
+    [ què falta / informe desat ]                  [ ✓ Validar i descarregar l'informe PDF ]
+
+La vista només pinta el que li passen (``set_study``); les accions surten com a senyals.
+"""
+from __future__ import annotations
+
+from typing import Optional
+
+import numpy as np
+import pyqtgraph as pg
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QBrush, QColor
+from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QHBoxLayout, QHeaderView, QLabel, QPushButton,
+                               QRadioButton, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+
+from muscledecode.ui.widgets.display import heat_rgb
+from muscledecode.ui.widgets.slice_viewer import SliceViewer
+
+COLUMNES = ("Múscul", "Greix D", "Greix E", "D − E", "Grau D", "Grau E", "Volum D", "Volum E")
+AJUDA = (
+    "Múscul o compartiment de la cuixa",
+    "Proporció de l'àrea del múscul amb senyal de greix en T1, cuixa dreta (%). No és PDFF.",
+    "El mateix a la cuixa esquerra (%)",
+    "Diferència dreta − esquerra en punts percentuals",
+    "Grau Mercuri-equivalent derivat del % de greix (0–5). n/a: fora dels llindars calibrats",
+    "Grau Mercuri-equivalent, cuixa esquerra",
+    "Volum del múscul a l'interval analitzat (cm³)",
+    "Volum del múscul a l'interval analitzat, cuixa esquerra (cm³)",
+)
+COLOR_D, COLOR_E = "#4C9BE8", "#F0A33C"
+
+
+def _coma(x: float, dec: int = 1) -> str:
+    return f"{x:.{dec}f}".replace(".", ",")
+
+
+def _fat_brush(pct: Optional[float]) -> Optional[QBrush]:
+    if pct is None:
+        return None
+    r, g, b = (int(c) for c in heat_rgb(np.array([pct / 100.0]))[0])
+    return QBrush(QColor(r, g, b, 120))
+
+
+class StudyView(QWidget):
+    downloadRequested = Signal()
+    newPatientRequested = Signal()
+    expertRequested = Signal()
+    openSavedRequested = Signal()
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.title = QLabel("")
+        self.title.setStyleSheet("font-size: 20px; font-weight: 600;")
+        self.subtitle = QLabel("")
+        self.subtitle.setWordWrap(True)
+        self.subtitle.setStyleSheet("color: palette(mid); font-size: 13px;")
+        self.new_button = QPushButton("Nou pacient")
+        self.new_button.clicked.connect(self.newPatientRequested.emit)
+        self.expert_button = QPushButton("Mode expert")
+        self.expert_button.setToolTip("Visor complet, edició de contorns, troballes una a una i graus experts")
+        self.expert_button.clicked.connect(self.expertRequested.emit)
+        head = QHBoxLayout()
+        tl = QVBoxLayout()
+        tl.addWidget(self.title)
+        tl.addWidget(self.subtitle)
+        head.addLayout(tl, 1)
+        head.addWidget(self.new_button, 0, Qt.AlignmentFlag.AlignTop)
+        head.addWidget(self.expert_button, 0, Qt.AlignmentFlag.AlignTop)
+
+        # --- imatge -------------------------------------------------------------------------------
+        self.viewer = SliceViewer()
+        self.viewer.set_tool("wl")
+        self.mode_muscles = QRadioButton("Músculs")
+        self.mode_heat = QRadioButton("Heatmap de greix")
+        self.mode_muscles.setChecked(True)
+        grp = QButtonGroup(self)
+        grp.addButton(self.mode_muscles)
+        grp.addButton(self.mode_heat)
+        self.mode_heat.toggled.connect(lambda _on: self._apply_mode())
+        self.legend = QLabel("<span style='color:#2868dc'>■</span> múscul sa &nbsp; "
+                             "<span style='color:#f5d73c'>■</span> intermedi &nbsp; "
+                             "<span style='color:#dc2828'>■</span> greix")
+        self.legend.setVisible(False)
+        modes = QHBoxLayout()
+        modes.addWidget(QLabel("Veure:"))
+        modes.addWidget(self.mode_muscles)
+        modes.addWidget(self.mode_heat)
+        modes.addSpacing(12)
+        modes.addWidget(self.legend)
+        modes.addStretch(1)
+        hint = QLabel("Roda del ratolí: canviar de tall · Ctrl + roda: zoom · botó dret: contrast")
+        hint.setStyleSheet("color: palette(mid); font-size: 11px;")
+        left = QWidget()
+        ll = QVBoxLayout(left)
+        ll.setContentsMargins(0, 0, 0, 0)
+        ll.addLayout(modes)
+        ll.addWidget(self.viewer, 1)
+        ll.addWidget(hint)
+
+        # --- taula i gràfica ---------------------------------------------------------------------
+        self.table_title = QLabel("Resultats per múscul")
+        self.table_title.setStyleSheet("font-size: 15px; font-weight: 600;")
+        self.table = QTableWidget(0, len(COLUMNES))
+        self.table.setHorizontalHeaderLabels(list(COLUMNES))
+        for c, tip in enumerate(AJUDA):
+            self.table.horizontalHeaderItem(c).setToolTip(tip)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.verticalHeader().setVisible(False)
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.table.itemSelectionChanged.connect(self._row_selected)
+        self.summary = QLabel("")
+        self.summary.setWordWrap(True)
+        self.plot = pg.PlotWidget()
+        self.plot.setMinimumHeight(170)
+        self.plot.setLabel("left", "% greix")
+        self.plot.setLabel("bottom", "Tall (de dalt a baix)")
+        self.plot.addLegend(offset=(10, 5))
+        self.plot.showGrid(x=False, y=True, alpha=0.2)
+        self.plot.setYRange(0, 100, padding=0.02)
+        self.plot.setMouseEnabled(x=False, y=False)
+        right = QWidget()
+        rl = QVBoxLayout(right)
+        rl.setContentsMargins(0, 0, 0, 0)
+        rl.addWidget(self.table_title)
+        rl.addWidget(self.table, 3)
+        rl.addWidget(self.summary)
+        rl.addWidget(QLabel("Greix al llarg de la cuixa"))
+        rl.addWidget(self.plot, 2)
+
+        split = QSplitter()
+        split.addWidget(left)
+        split.addWidget(right)
+        split.setSizes([700, 640])
+
+        # --- informe -----------------------------------------------------------------------------
+        self.status = QLabel("")
+        self.status.setWordWrap(True)
+        self.status.setStyleSheet("font-size: 13px;")
+        self.open_button = QPushButton("Obrir el PDF")
+        self.open_button.clicked.connect(self.openSavedRequested.emit)
+        self.open_button.hide()
+        self.download_button = QPushButton("✓  Validar i descarregar l'informe PDF")
+        self.download_button.setMinimumHeight(46)
+        self.download_button.setStyleSheet(
+            "QPushButton { background: #378ADD; color: white; font-size: 15px; font-weight: 600;"
+            " border-radius: 8px; padding: 0 26px; } QPushButton:hover { background: #185FA5; }"
+            " QPushButton:disabled { background: #4a5058; color: #a0a6ac; }")
+        self.download_button.clicked.connect(self.downloadRequested.emit)
+        foot = QHBoxLayout()
+        foot.addWidget(self.status, 1)
+        foot.addWidget(self.open_button)
+        foot.addWidget(self.download_button)
+
+        lay = QVBoxLayout(self)
+        lay.addLayout(head)
+        lay.addWidget(split, 1)
+        lay.addLayout(foot)
+        self._masks: dict = {}
+        self._heat = None
+        self._rows: list = []
+        self._pair: dict[int, list[str]] = {}
+
+    # --- dades --------------------------------------------------------------------------------------
+    def set_study(self, *, title: str, subtitle: str, volume, masks: dict, heat, resum, perfil) -> None:
+        self.title.setText(title)
+        self.subtitle.setText(subtitle)
+        self._masks = {k: np.asarray(m.data, bool) for k, m in masks.items()}
+        self._heat = heat
+        if volume is not None:
+            self.viewer.set_volume(volume.data, volume.geometry.affine_ras, title="", pseudonim="")
+            self.viewer.set_masks(self._masks)
+            k = self._best_slice(list(self._masks))
+            if k is not None:
+                self.viewer.set_slice(k)
+        else:
+            self.viewer.clear()
+        self.mode_heat.setEnabled(heat is not None)
+        self.mode_heat.setToolTip("" if heat is not None else "Aquest estudi no té mapa de greix per vòxel")
+        if heat is None:
+            self.mode_muscles.setChecked(True)
+        self._apply_mode()
+        self._fill_table(resum)
+        self._fill_plot(perfil)
+
+    def set_report_state(self, text: str, *, can_download: bool, saved: bool = False) -> None:
+        self.status.setText(text)
+        self.download_button.setEnabled(can_download)
+        self.open_button.setVisible(saved)
+
+    def clear(self) -> None:
+        self.viewer.clear()
+        self.table.setRowCount(0)
+        self.plot.clear()
+        self.title.setText("")
+        self.subtitle.setText("")
+        self.set_report_state("", can_download=False)
+
+    # --- intern -------------------------------------------------------------------------------------
+    def _apply_mode(self) -> None:
+        heat = self.mode_heat.isChecked() and self._heat is not None
+        self.viewer.set_heatmap(self._heat if heat else None)
+        self.legend.setVisible(heat)
+        self._show_selected(move=False)
+
+    def _best_slice(self, names) -> Optional[int]:
+        ms = [self._masks[n] for n in names if n in self._masks]
+        if not ms:
+            return None
+        area = sum(m.reshape(m.shape[0], -1).sum(axis=1) for m in ms)
+        return int(np.argmax(area)) if np.any(area) else None
+
+    def _fill_table(self, resum) -> None:
+        self.table.blockSignals(True)
+        self._rows = list(resum.files) if resum is not None else []
+        self.table.setRowCount(len(self._rows))
+        for r, f in enumerate(self._rows):
+            dif = f.diferencia_pp
+            cells = [
+                (f.nom, None, None),
+                (f"{_coma(f.d.greix_pct)} %" if f.d.greix_pct is not None else "n/a", _fat_brush(f.d.greix_pct), f.d.motiu),
+                (f"{_coma(f.e.greix_pct)} %" if f.e.greix_pct is not None else "n/a", _fat_brush(f.e.greix_pct), f.e.motiu),
+                (("+" if dif > 0 else "") + _coma(dif) if dif is not None else "—", None, None),
+                (str(f.d.grau) if f.d.grau is not None else "n/a", None, f.d.motiu_grau),
+                (str(f.e.grau) if f.e.grau is not None else "n/a", None, f.e.motiu_grau),
+                (f"{_coma(f.d.volum_cm3)} cm³" if f.d.volum_cm3 is not None else "—", None, None),
+                (f"{_coma(f.e.volum_cm3)} cm³" if f.e.volum_cm3 is not None else "—", None, None),
+            ]
+            for c, (text, brush, tip) in enumerate(cells):
+                it = QTableWidgetItem(text)
+                if c:
+                    it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                if brush is not None:
+                    it.setBackground(brush)
+                if tip:
+                    it.setToolTip(f"No avaluable: {tip}")
+                if c == 3 and dif is not None and abs(dif) >= 10:
+                    f2 = it.font()
+                    f2.setBold(True)
+                    it.setFont(f2)
+                    it.setToolTip("Asimetria ≥ 10 punts entre dreta i esquerra")
+                self.table.setItem(r, c, it)
+        self.table.resizeColumnsToContents()
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.table.blockSignals(False)
+        if resum is not None and resum.files:
+            md, me = resum.mitjana
+            parts = []
+            if md is not None and me is not None:
+                parts.append(f"Mitjana de greix: dreta {_coma(md)} %, esquerra {_coma(me)} %.")
+            asim = [f.nom for f in resum.files if f.diferencia_pp is not None and abs(f.diferencia_pp) >= 10]
+            if asim:
+                parts.append("Asimetria marcada (≥ 10 punts): " + ", ".join(asim) + ".")
+            self.summary.setText(" ".join(parts))
+        else:
+            self.summary.setText("No hi ha mesures per múscul.")
+
+    def _fill_plot(self, perfil) -> None:
+        self.plot.clear()
+        self.plot.setYRange(0, 100, padding=0.02)
+        if perfil is None:
+            return
+        talls, d, e = perfil
+        x = np.asarray(talls) + 1
+        self.plot.plot(x, d, pen=pg.mkPen(COLOR_D, width=2), symbol="o", symbolSize=5,
+                       symbolBrush=COLOR_D, name="Dreta", connect="finite")
+        self.plot.plot(x, e, pen=pg.mkPen(COLOR_E, width=2), symbol="o", symbolSize=5,
+                       symbolBrush=COLOR_E, name="Esquerra", connect="finite")
+
+    def _row_selected(self) -> None:
+        self._show_selected(move=True)
+
+    def _show_selected(self, move: bool) -> None:
+        """Contorns: el múscul triat a la taula (dreta i esquerra). Sense selecció, tots els músculs; amb el
+        heatmap, cap (la vora del múscul és on es veu el greix perifèric)."""
+        rows = {i.row() for i in self.table.selectedIndexes()}
+        f = self._rows[min(rows)] if rows and min(rows) < len(self._rows) else None
+        names = [c.id_regio for c in (f.d, f.e) if c.id_regio in self._masks] if f is not None else []
+        if names:
+            self.viewer.set_visible_masks(set(names))
+            k = self._best_slice(names) if move else None
+            if k is not None:
+                self.viewer.set_slice(k)
+        else:
+            self.viewer.set_visible_masks(set() if self.mode_heat.isChecked() else set(self._masks))
+
+    def selected_row(self):
+        rows = {i.row() for i in self.table.selectedIndexes()}
+        return self._rows[min(rows)] if rows else None
+
+
+__all__ = ["StudyView", "COLUMNES"]
