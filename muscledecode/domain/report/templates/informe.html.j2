@@ -9,6 +9,7 @@
 <body>
 <header>
 <h1>Informe de RM muscular (MuscleDecode, ús de recerca)</h1>
+{% if provisional %}<p>Esquema provisional pendent de confirmació.</p>{% endif %}
 <p>Pseudònim: {{ informe.capcalera.id_pseudonim }} · Ruta: {{ informe.capcalera.ruta }} · Esquema: {{ informe.capcalera.esquema }} · Configuració: {{ informe.capcalera.config_sha256 }}</p>
 </header>
 {% for seccio in seccions %}
