@@ -36,7 +36,8 @@ i ``compartiment=<c>``, ``font="compartiments"``, ``confianca=None`` i **sempre*
 
 Omissions (PO-9): ``SegmentationResult.omissions[id_regio][tall]`` amb el motiu per costat:
 ``SENSE_COS``, ``COSTAT_ABSENT`` (només es veu l'altra cuixa), ``LATERALITAT_INCERTA``,
-``CUIXA_SENSE_CONTRAST``, ``SENSE_FEMUR`` i ``SENSE_ENVOLUPANT``. ``talls_sense_segmentacio`` en
+``CUIXA_SENSE_CONTRAST``, ``SENSE_FEMUR``, ``SENSE_ENVOLUPANT`` i ``ESTACIO_INCOMPATIBLE`` (talls que
+la localització de la PO-13 classifica com a cama o pelvis, PO-15). ``talls_sense_segmentacio`` en
 conserva el resum per tall amb els codis anteriors (``UNA_SOLA_CUIXA`` per a les dues primeres
 situacions d'una cuixa sola).
 
@@ -81,6 +82,7 @@ DEFAULT_COMPARTMENT_PARAMS: dict[str, Any] = {
     "fraccio_min_raigs_valids": 0.3,  # PROPOSTA
     "area_min_component_fosc_mm2": 50.0,  # PROPOSTA: deixa fora vasos del subcutani (safena)
     "fraccio_min_classe_contrast": 0.01,
+    "comprova_estacio_per_tall": True,  # PROPOSTA: omet els talls de cama o pelvis (PO-15)
     "k_sigma_greix": 3.0,            # PROPOSTA: el greix subcutani local menys 3σ del soroll
     "suavitzat_perfil_mm": 2.5,      # PROPOSTA: mediana al llarg del raig
     "persistencia_fosc_mm": 2.0,     # PROPOSTA: la vora del múscul ha de ser fosca ≥ 2 mm seguits
@@ -371,7 +373,20 @@ class CompartmentSegmenter:
         f_mp = float(p["frontera_medial_posterior_graus"])
         f_pa = float(p["frontera_posterior_anterior_graus"])
 
+        # Talls de cama o de pelvis dins l'interval (PO-15): no es segmenten encara que l'estació digui
+        # cuixa. El tall queda omès amb el motiu i el metge el pot dibuixar.
+        from .localization import DEFAULT_LOCALIZATION_PARAMS, classifica_tall
+        incompatibles: set[int] = set()
+        if p["comprova_estacio_per_tall"]:
+            for k in range(d.shape[0]):
+                if classifica_tall(np.nan_to_num(d[k]), cos[k], aff, DEFAULT_LOCALIZATION_PARAMS) in ("cama", "pelvis"):
+                    incompatibles.add(k)
+
         for k, costats in enumerate(_assigna_costats(cos, aff, area_px, p)):
+            if k in incompatibles:
+                omissio["D"][k] = omissio["E"][k] = "ESTACIO_INCOMPATIBLE"
+                resum[k] = "ESTACIO_INCOMPATIBLE"
+                continue
             if isinstance(costats, str):  # cap cuixa assignable en aquest tall
                 omissio["D"][k] = omissio["E"][k] = costats
                 resum[k] = "SENSE_COS" if costats == "SENSE_COS" else "UNA_SOLA_CUIXA"

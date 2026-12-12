@@ -21,7 +21,7 @@ compara_amb_manual(loc, 3, 8)    # {"fals_positius": [...], "omissions": [...], 
 | `una_extremitat` | Un sol component sense els trets de la pelvis |
 | `indeterminat` | La resta (genoll, os no visible, tall sense múscul…) |
 
-**Os:** medul·la brillant tancada, que no toca la pell, arrodonida (circularitat ≥ 0,45), amb un anell **més fosc que el múscul** (< 0,6 vegades la mediana del teixit fosc). La cortical és un buit de senyal. Sense aquesta condició, les illes de greix intermuscular envoltades de múscul es prenien per ossos i tota la cuixa sortia com a `cama`. Si es treu la condició, el test del fantoma falla.
+**Os:** medul·la brillant tancada, que no toca la pell, arrodonida (eix menor / eix major ≥ 0,5), amb un anell **més fosc que el múscul** (< 0,6 vegades la mediana del teixit fosc). La cortical és un buit de senyal. Sense aquesta condició, les illes de greix intermuscular envoltades de múscul es prenien per ossos i tota la cuixa sortia com a `cama`. Si es treu la condició, el test del fantoma falla.
 
 **Proposta:** el tram més llarg de talls `cuixa`. Un tall `indeterminat` aïllat entre dos de cuixa no el talla.
 
@@ -57,3 +57,31 @@ Volums sintètics de `tests/unit/segmentation/r2_estacions_sintetiques.py` (dibu
 - Els volums de pelvis i cama són **dibuixos esquemàtics**. Sense estudis reals autoritzats no hi ha cap xifra de falsos positius en dades reals. Cal registrar-los a EQ-10, comparant amb la selecció manual del metge.
 - El genoll, el maluc i el terç distal (on el fèmur s'eixampla en còndils) poden quedar `indeterminat`. Es veuran com a omissions als extrems.
 - `run_qc` continua declarant `regio_per_bloc` com a no avaluat. Integrar aquesta proposta al QC, o a JO-10 com a valor inicial de la selecció, és una decisió d'equip (Joan i Jordi).
+
+## 5. PO-15 · Cama i pelvis: suport per estació (`r2/po15-estacions`)
+
+Va apilada sobre aquesta branca. La cuixa encara no està validada amb dades reals, de manera que **no s'ha afegit cap segmentador automàtic de cama ni de pelvis**. El que hi ha és:
+
+| Estació | Contorns experts | Pla B automàtic | `suport_estacio(est).motiu` |
+|---|---|---|---|
+| `cuixa` | sí | `CompartmentSegmenter` (6 regions) | — |
+| `cama` | sí (músculs de `labels.py`) | no | `SENSE_SUPORT_AUTOMATIC`: compartiments de cama sense etiquetes ni casos de prova acordats |
+| `pelvis` | sí | no | `SENSE_SUPORT_AUTOMATIC`: sense criteri de compartiments ni casos de prova |
+| `peu` | sí (etiqueta provisional) | no | `SENSE_SUPORT_AUTOMATIC`: etiquetes provisionals |
+| desconeguda | no | no | `ESTACIO_DESCONEGUDA`: cal seleccionar la cuixa manualment |
+
+**El segmentador de cuixa rebutja entrades incompatibles:**
+- Si l'estació declarada no és cuixa: `ESTACIO_NO_SUPORTADA` (ja existia).
+- Talls de **cama** o de **pelvis** dins l'interval, segons la classificació per tall de la PO-13: s'ometen amb `ESTACIO_INCOMPATIBLE`, encara que l'estació digui cuixa. El metge els pot dibuixar.
+
+**Refinament de la PO-13 fet aquí:**
+- Un sol component amb un os arrodonit a cada costat de la línia mitjana (cuixes unides o caps femorals) és `indeterminat`, no `pelvis`.
+- La forma de la medul·la es mesura amb la raó d'eixos (eix menor / eix major ≥ 0,5), més fiable que la circularitat calculada amb els píxels de vora.
+
+**Per afegir una estació** (amb Jordi):
+1. Etiquetes de regions a `model/labels.py`.
+2. Referències pròpies: tíbia i peroné a la cama; ili i caps femorals a la pelvis.
+3. Casos de prova sintètics propis.
+4. Un segmentador que rebutgi les altres estacions.
+
+**Proves:** `tests/unit/segmentation/test_estacions_po15.py` (5 tests).

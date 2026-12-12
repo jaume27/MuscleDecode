@@ -13,6 +13,7 @@ from .pretrained import METADADES_OBLIGATORIES, LabelMapSegmenter
 from .edit import ContourEditError, apply_contour_correction, edit_contour
 from .interval import afi_retall, reinsereix_resultat, retalla_interval
 from .localization import DEFAULT_LOCALIZATION_PARAMS, LocalitzacioCuixa, compara_amb_manual, localitza_cuixa
+from .stations_support import SuportEstacio, suport_estacio
 from .expert_import import FONTS_ACCEPTADES, ExpertImportSegmenter
 from .references import DEFAULT_REFERENCE_PARAMS, REFERENCIES_REQUERIDES, referencies_automatiques
 
@@ -24,6 +25,8 @@ __all__ = [
     "CorrectionResult",
     "aplica_correccio",
     "es_autointersecat",
+    "SuportEstacio",
+    "suport_estacio",
     "DEFAULT_LOCALIZATION_PARAMS",
     "LocalitzacioCuixa",
     "compara_amb_manual",

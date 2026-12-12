@@ -8,14 +8,15 @@ classifica **cada tall** del volum de treball i proposa l'interval inclusiu de c
 Classificació d'un tall (referències anatòmiques; tots els llindars són PROPOSTA):
 
 - Extremitats: components de ``body_mask`` amb àrea ≥ ``area_min_extremitat_mm2``.
-- Ossos d'una extremitat: medul·la brillant tancada (no toca la pell), arrodonida, amb un anell
+- Ossos d'una extremitat: medul·la brillant tancada (no toca la pell), arrodonida (eix menor / major ≥ 0,5), amb un anell
   més fosc que el múscul (la cortical és un buit de senyal). Una illa de greix intermuscular
   envoltada de múscul no és os.
 - ``cuixa``: **dues** extremitats, cadascuna amb **un sol** os i a prop del centre (excentricitat
   ≤ ``excentricitat_max_femur`` del radi equivalent).
 - ``cama``: dues extremitats amb ≥ 2 ossos (tíbia i peroné) o amb l'os excèntric (tíbia anterior).
 - ``pelvis``: un sol component que travessa la línia mitjana de la imatge, amb àrea ≥
-  ``factor_area_tronc`` × l'àrea mediana d'una extremitat.
+  ``factor_area_tronc`` × l'àrea mediana d'una extremitat, i sense un os arrodonit a cada banda
+  (que serien les dues cuixes unides o els caps femorals: ``indeterminat``).
 - ``una_extremitat``: un sol component sense els trets de la pelvis.
 - ``indeterminat``: la resta (genoll, ossos no visibles, contrast insuficient…).
 
@@ -46,7 +47,7 @@ DEFAULT_LOCALIZATION_PARAMS: dict[str, Any] = {
     "factor_area_tronc": 1.8,               # PROPOSTA
     "talls_min": 3,                         # PROPOSTA
     "foscor_cortical": 0.6,                 # PROPOSTA: anell < 0,6 × la mediana del teixit fosc
-    "circularitat_min": 0.45,               # PROPOSTA (perímetre en píxels de vora; aproximada)
+    "rao_eixos_min": 0.5,                   # PROPOSTA: eix menor / eix major de la medul·la
 }
 
 ETIQUETES = ("cuixa", "cama", "pelvis", "una_extremitat", "indeterminat", "sense_cos")
@@ -88,9 +89,11 @@ def _ossos(img: np.ndarray, extr: np.ndarray, area_px: float, p: Mapping[str, An
         # envoltada de múscul té un anell de nivell muscular: no és os.
         if float(np.median(img[anell])) >= float(p["foscor_cortical"]) * fosc_med:
             continue
-        perim = float((reg & ~ndimage.binary_erosion(reg)).sum())  # píxels de vora (aproximat)
-        if reg.sum() > 30 and perim and 4 * np.pi * reg.sum() / perim ** 2 < float(p["circularitat_min"]):
-            continue  # massa allargada per ser una medul·la
+        coords = np.argwhere(reg).astype(float)
+        if len(coords) >= 5:
+            ev = np.linalg.eigvalsh(np.cov(coords.T))
+            if ev[-1] > 0 and np.sqrt(max(ev[0], 0.0) / ev[-1]) < float(p["rao_eixos_min"]):
+                continue  # massa allargada per ser una medul·la (p. ex. l'ili)
         ossos.append(np.argwhere(reg).mean(axis=0))
     return ossos
 
@@ -112,7 +115,14 @@ def classifica_tall(img: np.ndarray, cos: np.ndarray, affine: np.ndarray,
         cols = np.flatnonzero(comp.any(axis=0))
         travessa = cols.min() < img.shape[1] / 2 < cols.max()
         gran = area_ref_mm2 is not None and comp.sum() * area_px >= float(p["factor_area_tronc"]) * area_ref_mm2
-        return "pelvis" if travessa and (gran or area_ref_mm2 is None) else "una_extremitat"
+        if not (travessa and (gran or area_ref_mm2 is None)):
+            return "una_extremitat"
+        # Un os arrodonit a cada banda de la línia mitjana: cuixes unides (o el maluc), no la pelvis
+        ossos = _ossos(img, comp, area_px, p, px_mm) or []
+        mig = img.shape[1] / 2
+        if any(o[1] < mig for o in ossos) and any(o[1] > mig for o in ossos):
+            return "indeterminat"
+        return "pelvis"
     tipus = []
     for c in grans[:2]:
         extr = lab == c
