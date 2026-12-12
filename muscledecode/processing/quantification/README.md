@@ -244,3 +244,42 @@ Cada `Mesura` registra `talls_valids_d`, `talls_valids_e`, `talls_comuns` i `tal
 El signe positiu indica un valor més alt a la dreta del pacient. El greix T1 pot incloure greix intermuscular. No s'assigna rellevància a les diferències sense incertesa validada.
 
 Proves amb dades sintètiques a `tests/unit/quantification/test_compartment_asymmetry.py`.
+
+## JA-15 · Resultat C2 i recàlcul després d'una correcció
+
+`calcula_c2` treballa en memòria amb una única revisió del T1 complet i de la segmentació. L'interval és inclusiu i compta des de zero. Les màscares i les referències de `segmentacio` han d'estar a la graella del T1. Si C1 declara un interval, només se'n pot seleccionar un subconjunt. La selecció limita les àrees, els volums, l'ajust conjunt del greix i les comparacions.
+
+```python
+from muscledecode.processing.quantification.resultat_c2 import ConfiguracioC2, calcula_c2
+
+config = ConfiguracioC2(
+    volum_permes=volum_permes,
+    unions_estimades=tuple(unions_estimades),
+)
+resultat = calcula_c2(
+    t1, segmentacio, interval=(primer, ultim),
+    versio_contorns=versio_contorns, config=config,
+    exclusions_qc=report.mascares_exclusio,
+    exclusions_per_regio=exclusions_locals,
+    efectes_qc=efectes_per_regio,
+    transformacions=etiquetes_tecniques,
+)
+dreta = resultat.c2.region("cuixa.compartiment_anterior.D")
+greix = dreta.mesures["greix_t1"]
+diferencia = resultat.c2.comparison("anterior", "greix_t1")
+```
+
+### Entrades i control de qualitat
+
+- Cal passar la versió de la segmentació vigent. Si C1 inclou `versio`, ha de coincidir. Cada unió estimada `k` separa els talls `k-1` i `k`. La decisió `volum_permes` prové del QC i de la continuïtat de l'interval.
+- `exclusions_qc` conté màscares booleanes de senyal que afecten les referències i el greix. `exclusions_per_regio` relaciona identificadors amb diccionaris de tall i motiu, per exemple `{"cuixa.compartiment_anterior.D": {3: "truncament"}}`. Afecta tant l'àrea com el greix.
+- Amb PO-12, cal regenerar el QC i passar `{rid: efectes_compartiments(qcc, rid, primer, ultim) for rid in segmentacio.masks}`. Es comproven les files d'àrea, resum, volum, greix i asimetria. Si un truncament és parcial i no se n'han localitzat els talls exclosos, es bloqueja la mesura afectada. Sense matriu regional, el resultat incorpora un avís i només aplica els controls de les entrades disponibles.
+- Cal passar només etiquetes de transformacions tècniques verificades. El SHA-256 identifica la configuració de quantificació. La sessió conserva la identitat de l'estudi i l'historial de correccions.
+
+### Resultat i actualització
+
+`resultat.c2` és el `CompartmentResult` provisional de JR-10. Conté sis regions i sis comparacions amb estat, unitats, talls i motiu d'absència. Una regió absent conserva la seva entrada amb valors nuls. Cada mesura té cobertura pròpia. La falta de referències de greix permet conservar les àrees. Per mostrar evidències, `resultat.morfometria`, `resultat.greix` i `resultat.bilateral` mantenen els càlculs detallats locals. Per serialitzar C2 s'utilitza exclusivament `resultat.c2.to_json()`.
+
+Després d'una edició acceptada per PO-11, cal emprar `correccio.resultat`, les seves referències actualitzades i `correccio.versio`. El mateix càlcul torna a processar totes les regions i les seves parelles encara que s'hagi modificat un sol tall. L'ajust conjunt T1 pot canviar el resultat de qualsevol regió participant. JO-12 ha d'invalidar la revisió anterior abans del càlcul i descartar respostes d'una altra sessió o revisió. Una correcció rebutjada conserva la revisió vigent.
+
+Les proves de `tests/unit/quantification/test_resultat_c2.py` validen el JSON amb JR-10 i exigeixen coincidència exacta entre el recàlcul i una execució nova del mateix estat sintètic al mateix entorn (tolerància absoluta i relativa zero). Aquesta comprovació de reproducibilitat no estableix una tolerància clínica.
