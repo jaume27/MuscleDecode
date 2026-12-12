@@ -161,3 +161,40 @@ Capa `domain`: importa només la biblioteca estàndard, `numpy`, `yaml` i `muscl
 - **R1 (`app`):** `evaluate_signs(fp, load_default_rules())` → `attach_signs(fp, signes)` (Fase 2). Un test d'integració ho fa amb un fingerprint real del builder i el valida amb l'esquema. `score_compatibility(fp, kb, pesos, policy=...)` només s'ha de mostrar si els mentors aproven el Motor 2.
 - **R2 i R3:** no en depenen. El Motor 2 només llegeix el fingerprint.
 - **Pol:** quan arribi `regles_signes_i_escales.yaml`, cal adaptar-lo a K1 o adaptar `rules.py` al seu format.
+
+## Fase 4 · `r4/review-report` (`muscledecode/domain/review/`, `muscledecode/domain/report/`)
+
+Capa `domain`: importa només la biblioteca estàndard, `jinja2`, `muscledecode.model` i `muscledecode.domain`. Mai `processing`, `io`, `app`, `ui` ni Qt. Revisar, construir i renderitzar l'informe no escriu res al disc (test amb `sys.addaudithook`). Desar l'informe final és `SaveFinalReport` de R1 (§10.6).
+
+### Revisió (`state_machine.py`, `audit.py`)
+
+| # | Decisió | Classe |
+|---|---|---|
+| RV1 | `ReviewStateMachine(findings, audit)` amb `apply`, `pending` i `can_close_report` de la secció 9.4. Treballa sobre el `dict` i la `list` que rep (`Session.findings` i `Session.audit` de R1) i substitueix cada `Finding` per una còpia; no el muta. | [FONT §9.4] |
+| RV2 | **D14:** `apply(corregir)` → `corregida`, amb la correcció guardada (`decision_for`). Després del recàlcul, `app` crida `reopen_after_recompute(id, usuari)` → `proposada`, amb una altra entrada d'auditoria. `replace_finding` substitueix el text d'una troballa `proposada` regenerada, també auditat. | [PROPOSTA] |
+| RV3 | **D15:** una decisió presa es pot canviar sempre amb `AuditEntry`. Repetir la mateixa decisió sense canvi és `InvalidTransition`; tornar a corregir sí que es permet. `proposada` només s'hi arriba des de `corregida`. | [PROPOSTA] |
+| RV4 | Auditoria només d'afegir: una entrada per canvi, amb qui (`usuari` obligatori), quan (ISO 8601, rellotge injectable per als tests) i què (`decisio`, `motiu`, resum de la correcció). Els contorns i arrays es resumeixen per mida: l'auditoria no guarda dades d'imatge. | [FONT §9.4] / [PROPOSTA] |
+| RV5 | Com s'identifica el metge (`usuari`) és un pendent de R1. | [PENDENT §9.1] |
+
+### Informe (`findings.py`, `phrasing.py`, `contract.py`, `builder.py`, `render.py`, `templates/`)
+
+| # | Decisió | Classe |
+|---|---|---|
+| RP1 | `findings_from_fingerprint(fp, suggestions)`: una troballa per grau avaluable (`escales` i `escales_expert`), per mesura avaluable, per signe avaluable, per troballa atípica i per hipòtesi puntuada del Motor 2. `id` = camí del camp. El que és `no_avaluable` no és troballa: va a limitacions. | [PROPOSTA] |
+| RP2 | Frases deterministes a `phrasing.py`, en català i amb coma decimal. `fraccio_area_greix_t1` → «proporció de l'àrea muscular amb senyal de greix en T1»; `pdff` → «PDFF (Dixon)». Una clau sense terme surt entre cometes, sense inventar-ne el nom. | [FONT §5.7, §9.4] |
+| RP3 | `ReportSentence` (text, id_regio, camp, evidencia) més `tipus` (tècnica, observació, mesura, context, hipòtesi, limitació, referència) i `finding_id`. `tipus` separa observació, mesura, context i hipòtesi. | [FONT §9.4] / [PROPOSTA] |
+| RP4 | Contracte comprovat en tancat (`check_report`): cada frase té camp; si no és `plantilla`, el camp existeix al fingerprint; les frases `plantilla` no porten xifres; les de regió porten `id_regio` i evidència d'aquesta regió; mai «fracció de greix» (només s'admet «fracció de greix física»); tots els `no_avaluable[]` surten a limitacions. | [FONT §9.4, PS 4.3] |
+| RP5 | **D16:** `build_report` llança `ReportNotReadyError` si hi ha alguna `proposada`. Les `rebutjada` no surten. Les `no_avaluable` marcades pel metge van a limitacions. Les `corregida` surten amb el valor actual del fingerprint i «corregit a la revisió». | [PROPOSTA] |
+| RP6 | Les frases es regeneren des del fingerprint validat; no es copia `Finding.afirmacio`, excepte al Motor 2, que no té camp al fingerprint (`motor2[H]`, només a «patrons»). | [PROPOSTA] |
+| RP7 | Ordre: tècnica (ruta, camp magnètic, sèries, capacitats), troballes (ordre del catàleg), patrons (signes com a concordança, «es compleixen n de m…, no un diagnòstic»; hipòtesis del Motor 2 «sobre 100, no és una probabilitat»), limitacions (capacitats sense codi, incidències i comprovacions de QC, `no_avaluable[]`, dependències de calibratge local i de referència adulta), referències. | [FONT §9.4] |
+| RP8 | `calibrat_localment` i `referencia_adulta: true` surten a limitacions només quan la frase que en depèn és a l'informe. | [FONT §9.4] |
+| RP9 | Sempre es recorda que el catàleg de signes i patrons és incomplet. Si no hi ha cap patró revisat, es diu. | [FONT §9.4] |
+| RP10 | **D17:** `render_report(report, "text" \| "html")` → `bytes` en memòria. Jinja2 amb `StrictUndefined`, carregador en memòria des del paquet, escapament automàtic a l'HTML i atributs `data-camp`, `data-id-regio` i `data-evidencia` per enllaçar cada frase amb el visor. El format final està pendent dels mentors. | [PROPOSTA] / [PENDENT] |
+| RP11 | La capçalera no porta la data de generació perquè la sortida sigui idèntica entre execucions. La data i el metge els pot afegir `app` en desar. | [PROPOSTA] |
+| RP12 | El model de llenguatge local opcional no s'implementa. | [PENDENT] |
+
+### Compatibilitat
+
+- **R1 (`app`, `ui`):** l'ordre és `findings_from_fingerprint` → `ReviewStateMachine` → (`can_close_report`) → `build_report` → `render_report`. Cal que `app` cridi `reopen_after_recompute` després d'una correcció i que guardi `Session.audit`.
+- **R3:** un test construeix l'informe del fantoma (16 regions). Al repo se salta; passa en una còpia temporal amb `tools/` de `r3/synthetic-phantom`.
+- **R2:** les incidències de `QCReport` surten a limitacions amb el seu camp `qc.incidencies[i]`.
