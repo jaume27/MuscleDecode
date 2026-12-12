@@ -112,7 +112,8 @@ def morfometria_compartiment(
     dx, dy, pas = map(float, mask.geometry.spacing_mm)
     param = {"primer_tall": inici, "ultim_tall": fi, "area_pixel_mm2": dx * dy, "n_talls_valids": len(valids),
              "n_talls_seleccionats": len(arees)}
-    param_volum = {**param, "pas_mm": pas, "volum_permes": volum_permes,
+    param_volum = {**param, "afi_ras": mask.geometry.affine_ras.tolist(),
+                   "pas_mm": pas, "volum_permes": volum_permes,
                    "unions_estimades": sorted(k for k in unions if inici < k <= fi)}
 
     def absent(codi: MotiuNoAvaluable, motiu: str, params: dict) -> Mesura:

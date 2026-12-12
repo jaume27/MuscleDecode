@@ -180,7 +180,8 @@ def greix_t1_compartiments(
                 if any(k in locals_qc.get(rid, {}) or motius[rid][k] == "EXCLUSIO_QC" for k in talls):
                     causa = MotiuNoAvaluable.QC_ARTEFACTE
                 mesura = replace(mesura, motiu_codi=causa, motiu=", ".join(causes))
-        params = {**mesura.parametres, "limitacio": LIMITACIO, "n_talls_seleccionats": len(talls),
+        params = {**mesura.parametres, "afi_ras": t1.geometry.affine_ras.tolist(),
+                  "limitacio": LIMITACIO, "n_talls_seleccionats": len(talls),
                   "talls_valids": [k for k, v in per_tall.items() if v is not None],
                   "primer_tall": talls.start, "ultim_tall": talls.stop - 1,
                   "n_voxels_aptes": sum(recomptes[rid].values())}
