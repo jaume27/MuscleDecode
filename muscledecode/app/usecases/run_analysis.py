@@ -166,7 +166,7 @@ class RunAnalysis:
 
         s.resultat = {"estat": estat, "pas": pas, "motiu": motiu}
         detall = f"config sha256={self.config.sha256[:12]} estat={estat}" + (f" pas={pas}" if pas else "")
-        s.audit.append(AuditEntry("analisi", detall))
+        s.audit.append(AuditEntry("analisi", detall, usuari=s.usuari))
         self.bus.publish(AnalysisFinished(ok=estat in ("completa", "parcial"), estat=estat, pas=pas, motiu=motiu))
 
     def _cadena(self, by_seq: dict[str, list], seqs: list[str], qc_params: dict, fus_params: dict) -> None:

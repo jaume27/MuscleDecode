@@ -118,3 +118,74 @@ def mask_slice(mask3d: np.ndarray, k: int, flip_x: bool, flip_y: bool) -> np.nda
 def same_grid(a_affine, a_shape, b_affine, b_shape, atol: float = 1e-4) -> bool:
     """Dues graelles són la mateixa (forma i afí): només llavors es pinta una màscara a sobre."""
     return tuple(a_shape) == tuple(b_shape) and np.allclose(np.asarray(a_affine), np.asarray(b_affine), atol=atol)
+
+
+# --- Empremta (JO-5): taula múscul × costat, sense Qt ----------------------------------------------
+
+# Colors del grau 0–5 (fons, text). Mateixa escala de llum creixent que el mockup; el text es llegeix
+# sobre cada fons (contrast ≥ 4,5:1).
+GRAU_COLORS: dict[int, tuple[str, str]] = {
+    0: ("#2a3846", "#e6e8ea"), 1: ("#2f5a70", "#ffffff"), 2: ("#3d8a8c", "#ffffff"),
+    3: ("#a7b23f", "#16191c"), 4: ("#e2b331", "#16191c"), 5: ("#f7e7a6", "#16191c"),
+}
+
+
+@dataclass(frozen=True)
+class CellaEmpremta:
+    text: str                      # el que es veu a la cel·la
+    estat: str                     # "avaluable" | "no_avaluable" | "sense_dada"
+    grau: Optional[int]            # per al color; None si no n'hi ha
+    detall: str                    # explicació (tooltip): valor, origen i motiu
+    tall_index: Optional[int]      # on es veu, per portar-hi el visor
+
+
+@dataclass(frozen=True)
+class FilaEmpremta:
+    estacio: str
+    muscul: str
+    d: CellaEmpremta
+    e: CellaEmpremta
+
+
+def _cella(reg: Optional[dict]) -> CellaEmpremta:
+    if reg is None:
+        return CellaEmpremta("—", "sense_dada", None, "Sense dada per a aquest costat (no mesurat)", None)
+    tall = next((ev.get("tall_index") for ev in reg.get("evidencia_visual", [])), None)
+    fr = (reg.get("mesures") or {}).get("fraccio_area_greix_t1")
+    g, origen = (reg.get("escales") or {}).get("mercuri_intern_0_5"), "derivat"
+    if g is None:
+        g, origen = (reg.get("escales_expert") or {}).get("mercuri_intern_0_5"), "expert"
+    parts, detall = [], []
+    grau: Optional[int] = None
+    no_aval = [m for m in (g, fr) if m is not None and m.get("estat") == "no_avaluable"]
+    if g is not None and g.get("estat") == "avaluable" and isinstance(g.get("valor"), int):
+        grau = int(g["valor"])
+        parts.append(f"{grau}" + (" (expert)" if origen == "expert" else ""))
+        detall.append(f"Grau Mercuri-equivalent {grau} ({'expert' if origen == 'expert' else 'derivat de la mesura'})")
+    if fr is not None and fr.get("estat") == "avaluable":
+        val = float(fr["valor"])
+        parts.append(f"{val:.0f} %".replace(".", ","))
+        detall.append(f"Proporció de l'àrea muscular amb senyal de greix en T1: {val:.1f} %".replace(".", ","))
+    if not parts:
+        if no_aval:
+            motius = "; ".join(f"{m.get('motiu_codi', '')}: {m.get('motiu', '')}" for m in no_aval)
+            return CellaEmpremta("n/a", "no_avaluable", None, f"No avaluable — {motius}", tall)
+        return CellaEmpremta("—", "sense_dada", None, "Mesurat, però sense grau ni fracció", tall)
+    return CellaEmpremta(" · ".join(parts), "avaluable", grau, "\n".join(detall), tall)
+
+
+def fingerprint_rows(fp: Optional[dict]) -> list[FilaEmpremta]:
+    """Una fila per múscul present al fingerprint, en l'ordre de `model.labels` (pelvis → peu).
+
+    «n/a» (no avaluable, amb motiu) i «—» (sense dada) es distingeixen sempre d'un 0.
+    """
+    from muscledecode.model import labels   # import tardà: la ui no en depèn per res més
+
+    if not fp:
+        return []
+    per = {r["id_regio"]: r for r in fp.get("regions", []) if "id_regio" in r}
+    musculs = {(r.get("estacio"), r.get("muscul")) for r in per.values()}
+    ordre = [m for m in labels.all_muscles() if m in musculs]
+    ordre += sorted(musculs - set(ordre), key=lambda m: (str(m[0]), str(m[1])))
+    return [FilaEmpremta(est, mus, _cella(per.get(f"{est}.{mus}.D")), _cella(per.get(f"{est}.{mus}.E")))
+            for est, mus in ordre]

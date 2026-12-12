@@ -5,8 +5,24 @@ ni resultats del cas dins de la sessió.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Optional
+
+
+_USUARI = re.compile(r"^[A-Za-z0-9._-]{1,32}$")
+
+
+def valida_usuari(text: str) -> str:
+    """JO-7: identificador curt del metge (inicials o pseudònim, sense espais). PROVISIONAL (RV5).
+
+    Sense espais per no convidar a escriure-hi el nom complet: l'auditoria no ha de guardar dades
+    personals innecessàries.
+    """
+    t = (text or "").strip()
+    if not _USUARI.match(t):
+        raise ValueError("l'usuari ha de tenir 1–32 caràcters: lletres, xifres, «.», «_» o «-», sense espais")
+    return t
 
 
 @dataclass
@@ -15,7 +31,7 @@ class AuditEntry:
 
     accio: str
     detall: str = ""
-    usuari: Optional[str] = None          # com s'identifica el metge: PENDENT (9.1)
+    usuari: Optional[str] = None          # JO-7: Session.usuari (PROVISIONAL fins a la decisió RV5)
 
 
 @dataclass
@@ -40,6 +56,9 @@ class Session:
     geometria_referencies: Any = None                                   # model.Geometry de les referències
     referencies: dict[str, Any] = field(default_factory=dict)           # SegmentationResult.referencies
     resultat: Optional[dict] = None     # estat final de l'anàlisi (JO-8): {"estat", "pas", "motiu"}
+    # JO-7 (PROVISIONAL, RV5): identificador del metge a la sessió (inicials o un pseudònim, mai el nom
+    # complet). Es conserva en tancar l'estudi: és de qui treballa, no del cas.
+    usuari: Optional[str] = None
 
     @property
     def is_open(self) -> bool:

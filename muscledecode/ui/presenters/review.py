@@ -11,6 +11,7 @@ from PySide6.QtCore import QObject, Signal
 
 from muscledecode.app import (
     AnalysisProgress,
+    AnalyzeExpertAnnotations,
     CloseStudy,
     Config,
     EventBus,
@@ -20,7 +21,8 @@ from muscledecode.app import (
 )
 from muscledecode.ui.views.review import ReviewView
 from muscledecode.ui.views.study_list import StudyListView
-from muscledecode.ui.widgets.display import same_grid
+from muscledecode.io.sources.expert_annotations import llegeix_fitxer_graus
+from muscledecode.ui.widgets.display import fingerprint_rows, same_grid
 from muscledecode.ui.workers.pool import WorkerPool
 
 
@@ -47,6 +49,7 @@ class ReviewPresenter(QObject):
         study_list.openRequested.connect(self.open_study)
         review.volume_combo.currentIndexChanged.connect(self._show_selected)
         review.analyze_button.clicked.connect(self.analyze)
+        review.expert_button.clicked.connect(self._ask_expert_file)
         review.close_button.clicked.connect(self.close_study)
 
     # --- accions -----------------------------------------------------------------------------
@@ -72,6 +75,23 @@ class ReviewPresenter(QObject):
         self.progressChanged.emit(0)
         self.pool.submit(lambda: RunAnalysis(self.session, self.bus, self.config).execute(),
                          lambda _: self._on_analyzed(), self._on_error)
+
+    def load_expert_grades(self, path) -> None:
+        """Ruta C (JO-6): llegeix (només lectura) un CSV de graus experts i en fa l'empremta."""
+        if self.busy or not self.session.is_open:
+            return
+        self._set_busy(True)
+        self.progressChanged.emit(0)
+
+        def job():
+            AnalyzeExpertAnnotations(self.session, self.bus, self.config).execute(llegeix_fitxer_graus(path))
+        self.pool.submit(job, lambda _: self._on_analyzed(), self._on_error)
+
+    def _ask_expert_file(self) -> None:
+        from PySide6.QtWidgets import QFileDialog
+        path, _ = QFileDialog.getOpenFileName(self.review, "Graus experts (CSV)", "", "CSV (*.csv *.txt)")
+        if path:
+            self.load_expert_grades(path)
 
     def close_study(self) -> None:
         if self.busy:
@@ -142,6 +162,10 @@ class ReviewPresenter(QObject):
             lines += [f"  {i['tipus']} ({i['abast']}): {i['efecte']}" for i in s.qc.incidencies] or ["  cap"]
             lines += [f"No avaluat: {k}" for k in s.qc.no_avaluat]
         self.review.qc_text.setPlainText("\n".join(lines))
+        files = fingerprint_rows(s.fingerprint)
+        resum = (f"Empremta ({'Ruta C · graus experts' if (s.fingerprint or {}).get('proveniencia', {}).get('ruta') == 'C' else 'Ruta B · Motor 1'}): "
+                 f"{len(files)} músculs · resultat {r.get('estat', '—')}") if files else ""
+        self.review.fingerprint.set_rows(files, resum)
         self._set_busy(False)
         self.statusChanged.emit(f"Anàlisi: {r.get('estat', 'acabada')}")
 

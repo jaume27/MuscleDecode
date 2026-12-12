@@ -9,11 +9,11 @@ from muscledecode.app.events import (
     StudyClosed,
     StudyOpened,
 )
-from muscledecode.app.session import AuditEntry, Session
-from muscledecode.app.usecases import CloseStudy, OpenStudy, RunAnalysis
+from muscledecode.app.session import AuditEntry, Session, valida_usuari
+from muscledecode.app.usecases import AnalyzeExpertAnnotations, CloseStudy, OpenStudy, RunAnalysis
 
 __all__ = [
-    "AnalysisFinished", "AnalysisProgress", "AuditEntry", "CloseStudy", "Config", "ConfigError",
+    "AnalysisFinished", "AnalysisProgress", "AnalyzeExpertAnnotations", "AuditEntry", "CloseStudy", "Config", "ConfigError",
     "EventBus", "FindingUpdated", "OpenStudy", "ReportReady", "RunAnalysis", "Session",
-    "StudyClosed", "StudyOpened", "load_config",
+    "StudyClosed", "StudyOpened", "load_config", "valida_usuari",
 ]

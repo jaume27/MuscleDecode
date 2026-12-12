@@ -305,13 +305,13 @@ Marqueu cada casella quan la PR sigui a `main`.
 - [x] Informe traçable, text i HTML (domini)
 - [ ] Casos d'ús clínics (JR-4)
 - [ ] Revisió a la UI (JO-2)
-- [ ] Vista del fingerprint (JO-5)
+- [x] Vista del fingerprint (JO-5)
 - [ ] Format de l'informe acordat (JR-7)
 - [ ] Vista en memòria i exportació només quan estigui autoritzada (JO-4)
 
 **Ruta C i Motor 2**
 - [x] Fingerprint a partir d'anotacions (`build_fingerprint_expert`)
-- [ ] Lectura de les anotacions expertes (JO-6, Q9)
+- [ ] Lectura de les anotacions expertes (JO-6, Q9) — bloc 1 fet amb format provisional; falta el format acordat (Q9)
 - [x] Scoring del Motor 2 amb abstenció (codi)
 - [ ] Base de coneixement i aprovació del mentor (JR-5)
 

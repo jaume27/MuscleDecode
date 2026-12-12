@@ -30,5 +30,6 @@ class OpenStudy:
         s.geometria_referencies = res.geometria_referencies
         s.incidencies_lectura.extend(res.incidencies)
         s.series_repetides.extend(res.series_repetides)
-        s.audit.append(AuditEntry("obrir_estudi", f"{res.study.id_pseudonim}: {len(res.volumes)} sèries"))
+        s.audit.append(AuditEntry("obrir_estudi", f"{res.study.id_pseudonim}: {len(res.volumes)} sèries",
+                                  usuari=s.usuari))
         self.bus.publish(StudyOpened(res.study.id_pseudonim, len(res.volumes)))

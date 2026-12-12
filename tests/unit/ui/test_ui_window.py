@@ -113,3 +113,36 @@ def test_main_requires_a_source():
     from muscledecode.ui.main import main
     with pytest.raises(SystemExit):
         main([])
+
+
+def test_expert_grades_fill_the_fingerprint_tab(qapp, win, tmp_path):
+    """Ruta C (JO-6) + vista d'empremta (JO-5) amb un CSV sintètic."""
+    csv = tmp_path / "graus.csv"
+    csv.write_text("id_regio,escala,valor,tall_index,x_mm,y_mm,z_mm\n"
+                   "cuixa.semitendinos.D,mercuri_intern_0_5,4,24,-62.1,-8.4,-318\n"
+                   "cuixa.gracil.D,mercuri_intern_0_5,0,24,-40,5,-318\n"
+                   "cuixa.sartori.E,mercuri_intern_0_5,9,3,0,0,0\n", encoding="utf-8")
+    p = win.presenter
+    win.study_list._open()
+    _wait(qapp, p)
+    p.load_expert_grades(csv)
+    _wait(qapp, p)
+    fv = win.review.fingerprint
+    assert win.session.resultat["estat"] == "parcial"                    # la fila 3 és fora d'escala
+    assert "Ruta C" in fv.summary.text() and fv.table.rowCount() == 2
+    cells = {fv.cell_text(r, 1): (fv.cell_text(r, 2), fv.cell_text(r, 3)) for r in range(fv.table.rowCount())}
+    assert cells["gracil"] == ("0 (expert)", "—") and cells["semitendinos"] == ("4 (expert)", "—")
+    row = next(r for r in range(fv.table.rowCount()) if fv.cell_text(r, 1) == "semitendinos")
+    seen = []
+    fv.sliceRequested.connect(seen.append)
+    fv.table.cellDoubleClicked.emit(row, 2)
+    assert seen == [24]
+    assert "fila 3" in win.review.qc_text.toPlainText()
+    p.close_study()
+    assert fv.table.rowCount() == 0 and win.session.fingerprint is None
+
+
+def test_main_rejects_a_doctor_id_with_spaces():
+    with pytest.raises(SystemExit):
+        from muscledecode.ui.main import main
+        main(["--demo", "--usuari", "Joan Tejero"])
