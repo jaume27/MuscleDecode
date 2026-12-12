@@ -233,3 +233,14 @@ Correccions d'una revisió de correcció de tot el codi de R4, cadascuna amb un 
 | R7 | Motor 2: en una condició de preservació relativa (`comparar_amb`), `Q` és el mínim de la qualitat dels dos músculs. Heurístic, com K16. | [PROPOSTA] |
 | R8 | `tools/eval/ranking`: `S` pot ser un real de numpy (com admet `DiseaseScore`), mai booleà. | [PROPOSTA] |
 | R9 | Pendents de `model` (congelat, cal acord): `Mesura.to_dict` copia `parametres` sense normalitzar-los a JSON, i `validate` no detecta un `NaN` de numpy dins de `parametres`. Proposta: passar `parametres` pel mateix normalitzador que el `detall` del QC. | [PENDENT] |
+
+## JR-1 · `r4/jr1-packaging-ci` (empaquetat, dependències i CI)
+
+- **[FONT]** `docs/tasques_equip.md` (JR-1) i `docs/provisionals_i_compatibilitat.md` (A1, A2, A3, A8): `pyproject.toml`, `requirements.txt` amb `jsonschema>=4.18` i sense `matplotlib`, CI a Linux i Windows, README.
+- **[PROPOSTA]** `requirements.txt` és la font única de dependències; `pyproject.toml` la llegeix (`dynamic = ["dependencies"]`). Així no hi ha dues llistes que es desincronitzin.
+- **[PROPOSTA]** Mínims de versió: els que exigeix una API usada (`pydicom>=3.0` per `pydicom.pixels`, `jsonschema>=4.18` per `referencing`) i, per a la resta, versions recents provades. Instal·lat i provat a Windows: numpy 2.4.1, scipy 1.17.0, scikit-image 0.26.0, pydicom 3.0.2, PySide6 6.12.1, pyqtgraph 0.14.0, jsonschema 4.26.0.
+- **[PROPOSTA]** `requires-python = ">=3.11"`. Provat només amb 3.12.
+- **[PROPOSTA]** `pythonpath = ["."]` a `[tool.pytest.ini_options]`: `python -m pytest <ruta>/tests` funciona des de qualsevol carpeta, també sense el `conftest.py` de l'arrel. No l'esborro: és d'en Jaume.
+- **[PROPOSTA]** El paquet instal·lable només porta `muscledecode` (amb l'esquema JSON, el YAML de regles i les plantilles). `tools/` no és codi de producció i no s'empaqueta.
+- **[PROPOSTA]** CI: Ubuntu i Windows, Python 3.12, `QT_QPA_PLATFORM=offscreen` i les llibreries EGL/GL de Qt a Linux.
+- **[PENDENT]** Versions exactes segons el Python i els paquets de l'hospital (Q3). La CI no s'ha pogut provar a GitHub fins que la branca es pugi.
