@@ -446,10 +446,10 @@ class SliceViewer(QFrame):
         if names or heat is not None:
             ms = [mask_slice(self._masks[n], k, ss.flip_x, ss.flip_y) for n in names]
             ov = contour_overlay(ms, img.shape, [self._colors[n] for n in names])
-            if heat is not None:                         # heatmap a sota i vores blanques a sobre
+            if heat is not None:                         # heatmap a sota i vores cian a sobre (el greix subcutani ja és blanc)
                 edge = ov[..., 3] > 0
                 ov = heat
-                ov[edge] = (255, 255, 255, 230)
+                ov[edge] = (0, 230, 255, 255)
             self.overlay.setImage(ov, autoLevels=False)
             self.overlay.setRect(rect)
         else:

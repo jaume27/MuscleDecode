@@ -209,6 +209,7 @@ class StudyView(QWidget):
         heat = self.mode_heat.isChecked() and self._heat is not None
         self.viewer.set_heatmap(self._heat if heat else None)
         self.legend.setVisible(heat)
+        self._show_selected(move=False)
 
     def _best_slice(self, names) -> Optional[int]:
         ms = [self._masks[n] for n in names if n in self._masks]
@@ -275,17 +276,21 @@ class StudyView(QWidget):
                        symbolBrush=COLOR_E, name="Esquerra", connect="finite")
 
     def _row_selected(self) -> None:
+        self._show_selected(move=True)
+
+    def _show_selected(self, move: bool) -> None:
+        """Contorns: el múscul triat a la taula (dreta i esquerra). Sense selecció, tots els músculs; amb el
+        heatmap, cap (la vora del múscul és on es veu el greix perifèric)."""
         rows = {i.row() for i in self.table.selectedIndexes()}
-        if not rows:
-            self.viewer.set_visible_masks(set(self._masks))
-            return
-        f = self._rows[min(rows)]
-        names = [c.id_regio for c in (f.d, f.e) if c.id_regio in self._masks]
+        f = self._rows[min(rows)] if rows and min(rows) < len(self._rows) else None
+        names = [c.id_regio for c in (f.d, f.e) if c.id_regio in self._masks] if f is not None else []
         if names:
             self.viewer.set_visible_masks(set(names))
-            k = self._best_slice(names)
+            k = self._best_slice(names) if move else None
             if k is not None:
                 self.viewer.set_slice(k)
+        else:
+            self.viewer.set_visible_masks(set() if self.mode_heat.isChecked() else set(self._masks))
 
     def selected_row(self):
         rows = {i.row() for i in self.table.selectedIndexes()}
