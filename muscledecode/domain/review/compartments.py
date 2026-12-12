@@ -11,7 +11,8 @@ from .versioning import canonical_json, content_version
 
 
 def revision(data: Assessment) -> str:
-    payload = [data.result.to_dict(), [asdict(x) for x in data.items], [asdict(i) for i in data.incidents]]
+    payload = [data.result.to_dict(), [asdict(x) for x in data.items],
+               [asdict(i) for i in data.incidents], data.no_avaluat]
     return sha256(canonical_json(payload).encode()).hexdigest()
 
 
