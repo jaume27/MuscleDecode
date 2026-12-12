@@ -9,7 +9,7 @@ També es comprova que les llibreries no activen caches: el procés corre amb un
 XDG_CACHE_HOME buits que han de continuar buits, i la carpeta de l'estudi no canvia.
 
 Pipeline cobert ara: `io.list_studies` → `io.read_study` (JPEG Lossless) → `fuse_stations` →
-`run_qc`. Cada rol hi afegeix la seva peça quan arribi a `main`.
+`run_qc`, directament i a través dels casos d'ús d'`app` (obrir, analitzar, tancar). Cada rol hi afegeix la seva peça quan arribi a `main`.
 """
 from __future__ import annotations
 
@@ -81,6 +81,9 @@ def run_guarded(body: str, *, study: Path, home: Path, allowed_dir: Optional[Pat
         "from muscledecode.io import list_studies, read_study",
         "from muscledecode.processing.preproc import fuse_stations",
         "from muscledecode.processing.qc import run_qc",
+        "from muscledecode.app import Session, EventBus, OpenStudy, RunAnalysis, CloseStudy, load_config",
+        "from muscledecode.io import synthetic_ref",
+        "CONFIG = load_config()",
         GUARD.format(allowed=allowed),
         "sys.addaudithook(_hook)",
         f"STUDY_ROOT = {str(study.parent)!r}",
@@ -147,6 +150,29 @@ def test_pipeline_writes_nothing_and_opens_no_network(synthetic_study, home):
     assert _snapshot(synthetic_study.parent) == before          # l'estudi és de només lectura
     leftovers = [p for p in home.rglob("*") if p.is_file()]
     assert leftovers == [], f"caches o temporals creats: {leftovers}"
+
+
+APP_PIPELINE = """
+session, bus = Session(), EventBus()
+OpenStudy(session, bus).execute(list_studies(STUDY_ROOT)[0])
+RunAnalysis(session, bus, CONFIG).execute()
+assert session.qc is not None and session.derived["fusio_T1"].data.shape[0] == 12
+OpenStudy(session, bus).execute(synthetic_ref())      # estudi sintètic en memòria, amb màscares
+RunAnalysis(session, bus, CONFIG).execute()
+assert len(session.masks) == 16 and session.qc is not None
+CloseStudy(session, bus).execute()
+assert not session.is_open and not session.volumes and not session.masks
+print("OK app")
+"""
+
+
+def test_app_use_cases_write_nothing(synthetic_study, home):
+    before = _snapshot(synthetic_study.parent)
+    r = run_guarded(APP_PIPELINE, study=synthetic_study, home=home)
+    assert "MUSCLEDECODE_ESCRIPTURA_PROHIBIDA" not in r.stderr, r.stderr[-3000:]
+    assert r.returncode == 0 and r.stdout.strip().endswith("OK app"), r.stderr[-3000:]
+    assert _snapshot(synthetic_study.parent) == before
+    assert [p for p in home.rglob("*") if p.is_file()] == []
 
 
 @pytest.mark.parametrize("attempt", [
