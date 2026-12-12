@@ -30,22 +30,9 @@ def build_refs(root: Optional[Path], demo: bool, compartiments: bool = False) ->
 
 
 def app_icon():
-    """JO-17: icona de la finestra i de la barra de tasques, dibuixada en memòria (sense fitxers)."""
-    from PySide6.QtCore import QRectF, Qt
-    from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap
-
-    pm = QPixmap(64, 64)
-    pm.fill(Qt.GlobalColor.transparent)
-    qp = QPainter(pm)
-    qp.setRenderHint(QPainter.RenderHint.Antialiasing)
-    qp.setBrush(QColor("#185FA5"))
-    qp.setPen(Qt.PenStyle.NoPen)
-    qp.drawRoundedRect(QRectF(2, 2, 60, 60), 12, 12)
-    qp.setPen(QColor("white"))
-    qp.setFont(QFont("Segoe UI", 22, QFont.Weight.Bold))
-    qp.drawText(QRectF(0, 0, 64, 64), Qt.AlignmentFlag.AlignCenter, "MD")
-    qp.end()
-    return QIcon(pm)
+    from PySide6.QtGui import QIcon
+    from muscledecode.ui.theme import mark
+    return QIcon(mark(64, tile=True))
 
 
 def build_parser() -> argparse.ArgumentParser:

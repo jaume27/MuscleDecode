@@ -18,6 +18,7 @@ from typing import Optional, Sequence
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QFileDialog,
+    QFrame,
     QHBoxLayout,
     QInputDialog,
     QMessageBox,
@@ -36,6 +37,7 @@ from muscledecode.app.usecases.study_summary import (ValidateStudy, mapa_greix, 
                                                      resum_estudi, volum_base)
 from muscledecode.io import StudyRef
 from muscledecode.ui.presenters.review import ReviewPresenter
+from muscledecode.ui.theme import mark
 from muscledecode.ui.views.review import ReviewView
 from muscledecode.ui.views.study import StudyView
 from muscledecode.ui.views.study_list import StudyListView
@@ -101,29 +103,36 @@ class AppWindow(QMainWindow):
         self.study = StudyView()
         self.busy_page = QWidget()
         bl = QVBoxLayout(self.busy_page)
-        self.busy_title = QLabel("Analitzant l'estudi…")
-        self.busy_title.setStyleSheet("font-size: 22px; font-weight: 600;")
-        self.busy_text = QLabel("Llegint les sèries, comprovant la qualitat, trobant els músculs i mesurant el "
-                                "greix. Pot trigar uns minuts. No es guarda res del pacient.")
-        self.busy_text.setWordWrap(True)
-        self.busy_text.setStyleSheet("color: palette(mid); font-size: 14px;")
-        self.busy_progress = QProgressBar()
-        self.busy_progress.setRange(0, 100)
-        self.busy_progress.setMinimumWidth(520)
-        self.busy_step = QLabel("")
-        self.busy_step.setStyleSheet("color: palette(mid);")
-        inner = QWidget()
-        inner.setMaximumWidth(620)
+        inner = QFrame()
+        inner.setObjectName("panel")
+        inner.setFixedWidth(560)
         il = QVBoxLayout(inner)
-        for w in (self.busy_title, self.busy_text, self.busy_progress, self.busy_step):
-            il.addWidget(w)
+        il.setContentsMargins(34, 30, 34, 32)
+        il.setSpacing(14)
+        logo = QLabel()
+        logo.setPixmap(mark(56))
+        il.addWidget(logo)
+        self.busy_title = QLabel("Analitzant l’estudi")
+        self.busy_title.setStyleSheet("font-size: 25px; font-weight: 600;")
+        il.addWidget(self.busy_title)
         row = QHBoxLayout()
-        row.addStretch(1)
-        row.addWidget(inner)
-        row.addStretch(1)
-        bl.addStretch(1)
-        bl.addLayout(row)
-        bl.addStretch(2)
+        self.busy_step = QLabel()
+        self.busy_step.setWordWrap(True)
+        self.percent = QLabel()
+        self.percent.setObjectName("eyebrow")
+        row.addWidget(self.busy_step, 1)
+        row.addWidget(self.percent)
+        il.addLayout(row)
+        self.busy_progress = QProgressBar()
+        self.busy_progress.setFixedHeight(8)
+        self.busy_progress.setTextVisible(False)
+        il.addWidget(self.busy_progress)
+        self.busy_text = QLabel("L’anàlisi es fa en aquest equip i pot trigar uns minuts. "
+                                "Mantén la carpeta connectada fins que s’obri l’estudi.")
+        self.busy_text.setWordWrap(True)
+        self.busy_text.setObjectName("muted")
+        il.addWidget(self.busy_text)
+        bl.addWidget(inner, 0, Qt.AlignmentFlag.AlignCenter)
         self.stack = QStackedWidget()
         self.stack.addWidget(self.welcome)      # 0
         self.stack.addWidget(split)             # 1 · mode expert
@@ -136,6 +145,8 @@ class AppWindow(QMainWindow):
 
         self.progress = QProgressBar()
         self.progress.setRange(0, 100)
+        self.progress.setFixedSize(125, 8)
+        self.progress.setTextVisible(False)
         self.viewer_status = QLabel("")             # tall, W/L i zoom de la vista activa
         self.statusBar().addPermanentWidget(self.viewer_status)
         self.statusBar().addPermanentWidget(self.progress)
@@ -143,12 +154,18 @@ class AppWindow(QMainWindow):
         self.review.grid.statusChanged.connect(lambda t: self._viewer_status(1, t))
         self.presenter = ReviewPresenter(self.session, self.bus, self.study_list, self.review, pool, config)
         self.presenter.auto_analyze = auto_analyze
+        if config is not None:
+            from muscledecode.app.usecases import estat_musclemap
+            model = estat_musclemap(config)
+            self.welcome.model.setText("MUSCLEMAP DISPONIBLE" if model.disponible else "SENSE MUSCLEMAP")
+            self.welcome.model.setToolTip(model.motiu)
+        self.presenter.busyChanged.connect(self._busy_changed)
         # A «Analitzant…» el pas ja surt al centre, en text per al metge
         self.presenter.statusChanged.connect(lambda t: self.statusBar().showMessage(t)
                                              if self.stack.currentWidget() is not self.busy_page else None)
         self.presenter.stepChanged.connect(lambda pas, estat: self.busy_step.setText(text_pas(pas, estat)))
         self.presenter.progressChanged.connect(self.progress.setValue)
-        self.presenter.progressChanged.connect(self.busy_progress.setValue)
+        self.presenter.progressChanged.connect(self._show_progress)
         self.presenter.studyShown.connect(self.show_work)
         self.presenter.analyzed.connect(self._on_analyzed)
         self.presenter.openFailed.connect(self._on_open_failed)
@@ -172,7 +189,18 @@ class AppWindow(QMainWindow):
             self.welcome.user_edit.setText(self.session.usuari)
         self.welcome.set_demo_studies(self._refs)
         self.study_list.set_studies(self._refs)
-        self.resize(1500, 900)
+        screen = self.screen().availableGeometry()
+        self.resize(min(1500, screen.width() - 34), min(900, screen.height() - 60))
+
+    def _busy_changed(self, active: bool) -> None:
+        self.progress.setVisible(active and self.stack.currentIndex() in (1, 2))
+        self.study.setEnabled(not active)
+        self.expert_back.setEnabled(not active)
+
+    def _show_progress(self, value: int) -> None:
+        self.busy_progress.setRange(0, 100)
+        self.busy_progress.setValue(value)
+        self.percent.setText(f"{value} %")
 
     # --- barra d'estat ---------------------------------------------------------------------------
     def _viewer_status(self, page: int, text: str) -> None:
@@ -181,14 +209,16 @@ class AppWindow(QMainWindow):
 
     def _page_changed(self, index: int) -> None:
         """Una sola barra de progrés: a «Analitzant…» ja n'hi ha una al centre; a l'inici no cal."""
-        self.progress.setVisible(index in (1, 2))
+        self.progress.setVisible(self.presenter.busy and index in (1, 2))
         self.viewer_status.setVisible(index in (1, 2))
         if index == 2:
             self.viewer_status.setText(self.study.viewer.status_text())
         elif index == 1:
             self.viewer_status.setText(self.review.grid.active.status_text())
         elif index == 3:
-            self.busy_step.setText("Obrint l'estudi…")
+            self.busy_step.setText("Llegint les sèries DICOM…")
+            self.busy_progress.setRange(0, 0)
+            self.percent.clear()
             self.statusBar().clearMessage()
 
     # --- entrada --------------------------------------------------------------------------------
@@ -395,6 +425,10 @@ class AppWindow(QMainWindow):
         return ref
 
     def _open_ref(self, ref) -> None:
+        if self.presenter.busy:
+            return
+        if self.presenter.auto_analyze:
+            self.stack.setCurrentWidget(self.busy_page)
         if ref not in self._refs:
             self._refs.append(ref)
             self.study_list.set_studies(self._refs)
@@ -420,10 +454,18 @@ class AppWindow(QMainWindow):
         return None
 
     def dragEnterEvent(self, event) -> None:  # noqa: N802 - API de Qt
-        if self._dropped_folder(event.mimeData()):
+        if not self.presenter.busy and self._dropped_folder(event.mimeData()):
+            self.welcome.set_drag_active(True)
             event.acceptProposedAction()
 
+    def dragLeaveEvent(self, event) -> None:  # noqa: N802
+        self.welcome.set_drag_active(False)
+        event.accept()
+
     def dropEvent(self, event) -> None:  # noqa: N802
+        self.welcome.set_drag_active(False)
+        if self.presenter.busy:
+            return
         p = self._dropped_folder(event.mimeData())
         if p:
             event.acceptProposedAction()

@@ -10,7 +10,7 @@ from typing import Sequence
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QFrame,
-    QGridLayout,
+    QScrollArea,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -21,38 +21,13 @@ from PySide6.QtWidgets import (
 
 from muscledecode.app import valida_usuari
 
-PASSOS = (
-    ("1", "Obre la carpeta del pacient",
-     "La carpeta amb els fitxers DICOM de la ressonància: l'exportació del PACS o la del CD/DVD. "
-     "Pot tenir subcarpetes (una per sèrie); serveix la carpeta que conté el fitxer DICOMDIR o "
-     "fitxers com IM0001. També la pots arrossegar a aquesta finestra."),
-    ("2", "MuscleDecode l'analitza",
-     "Llegeix les sèries, uneix les estacions, mira la qualitat de la imatge i mesura cada múscul. "
-     "Tot queda a la memòria: no es guarda res del pacient."),
-    ("3", "Revisa i desa l'informe",
-     "Mira les imatges i l'empremta, accepta o rebutja cada troballa i desa l'informe en PDF on vulguis."),
-)
+from muscledecode.ui.theme import mark
 
 
-def _card(num: str, title: str, text: str) -> QFrame:
-    f = QFrame()
-    f.setObjectName("pas")
-    f.setStyleSheet("#pas { border: 1px solid palette(mid); border-radius: 10px; }")
-    lay = QGridLayout(f)
-    n = QLabel(num)
-    n.setFixedSize(30, 30)
-    n.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    n.setStyleSheet("background: #378ADD; color: white; border-radius: 15px; font-weight: 600;")
-    t = QLabel(title)
-    t.setStyleSheet("font-size: 15px; font-weight: 600;")
-    d = QLabel(text)
-    d.setWordWrap(True)
-    d.setStyleSheet("color: palette(mid);")
-    lay.addWidget(n, 0, 0, Qt.AlignmentFlag.AlignTop)
-    lay.addWidget(t, 0, 1)
-    lay.addWidget(d, 1, 1)
-    lay.setColumnStretch(1, 1)
-    return f
+def _label(text, style=""):
+    w = QLabel(text)
+    w.setStyleSheet(style)
+    return w
 
 
 class WelcomeView(QWidget):
@@ -62,89 +37,106 @@ class WelcomeView(QWidget):
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        title = QLabel("MuscleDecode")
-        title.setStyleSheet("font-size: 26px; font-weight: 600;")
-        sub = QLabel("Anàlisi de la RM muscular pediàtrica, amb el metge al centre. Eina de recerca.")
-        sub.setStyleSheet("color: palette(mid); font-size: 14px;")
+        header = QHBoxLayout()
+        logo = QLabel()
+        logo.setPixmap(mark(44))
+        header.addWidget(logo)
+        header.addWidget(_label("MuscleDecode", "font-size: 21px; font-weight: 600;"))
+        header.addStretch()
+        header.addWidget(_label("Eina de recerca    /    Processament local", "color: palette(mid);"))
+        self.model = QLabel()
+        self.model.setObjectName("eyebrow")
+        header.addSpacing(15)
+        header.addWidget(self.model)
 
-        self.open_button = QPushButton("Triar la carpeta…")
-        self.open_button.setMinimumHeight(44)
-        self.open_button.setStyleSheet("QPushButton { background: #378ADD; color: white; font-size: 15px;"
-                                       " font-weight: 600; border-radius: 8px; padding: 0 22px; }"
-                                       "QPushButton:hover { background: #185FA5; }")
-        self.open_button.clicked.connect(self.openFolderRequested.emit)
         self.drop_zone = QFrame()
         self.drop_zone.setObjectName("drop")
-        self.drop_zone.setMinimumHeight(260)
-        self.drop_zone.setStyleSheet("#drop { border: 2px dashed #378ADD; border-radius: 16px; }")
+        self.drop_zone.setStyleSheet("""
+            #drop { background: #102437; border: 2px dashed #34667b; border-radius: 18px; }
+            #drop[active=true] { border-color: #57dfcd; background: #143747; }
+        """)
         dz = QVBoxLayout(self.drop_zone)
-        icon = QLabel("📂")
-        icon.setStyleSheet("font-size: 46px;")
-        icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        big = QLabel("Arrossega aquí la carpeta de RM del pacient")
-        big.setStyleSheet("font-size: 19px; font-weight: 600;")
-        big.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        small = QLabel("La carpeta amb els fitxers DICOM (exportació del PACS o del CD). MuscleDecode l'analitza "
-                       "sol i et mostra l'estudi complet, llest per descarregar l'informe en PDF.")
-        small.setWordWrap(True)
-        small.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        small.setStyleSheet("color: palette(mid); font-size: 13px;")
-        brow = QHBoxLayout()
-        brow.addStretch(1)
-        brow.addWidget(self.open_button)
-        brow.addStretch(1)
-        dz.addStretch(1)
-        dz.addWidget(icon)
-        dz.addWidget(big)
-        dz.addWidget(small)
-        dz.addSpacing(6)
-        dz.addLayout(brow)
-        dz.addStretch(1)
+        dz.setContentsMargins(26, 28, 26, 28)
+        dz.setSpacing(10)
+        icon = QLabel()
+        icon.setPixmap(mark(76))
+        self.open_button = QPushButton("Tria la carpeta DICOM")
+        self.open_button.setObjectName("primary")
+        self.open_button.setMinimumHeight(44)
+        self.open_button.setShortcut("Ctrl+O")
+        self.open_button.setToolTip("Obre la carpeta d’un estudi (Ctrl+O)")
+        self.open_button.clicked.connect(self.openFolderRequested.emit)
+        center = Qt.AlignmentFlag.AlignHCenter
+        dz.addWidget(icon, 0, center)
+        dz.addWidget(_label("Arrossega aquí la carpeta de l’estudi",
+                            "font-size: 21px; font-weight: 600;"), 0, center)
+        dz.addWidget(_label("Inclou totes les sèries d’un sol pacient. També es llegeixen les subcarpetes.",
+                            "color: palette(mid);"), 0, center)
+        dz.addSpacing(10)
+        dz.addWidget(self.open_button, 0, center)
 
         self.user_edit = QLineEdit()
-        self.user_edit.setPlaceholderText("jtv")
+        self.user_edit.setPlaceholderText("Ex. JM")
         self.user_edit.setMaximumWidth(160)
         self.user_edit.setToolTip("Inicials o codi curt, sense espais. Queda a l'auditoria de cada decisió.")
         self.user_edit.editingFinished.connect(self._user_done)
         self.user_edit.textEdited.connect(lambda *_: self.user_error.setText(""))
         self.user_error = QLabel("")
-        self.user_error.setStyleSheet("color: #E24B4A; font-size: 12px;")
+        self.user_error.setStyleSheet("color: #ff9186; font-size: 12px;")
 
         self.error = QLabel("")
         self.error.setWordWrap(True)
-        self.error.setStyleSheet("color: #E24B4A; font-size: 13px;")
+        self.error.setStyleSheet("color: #ff9186; font-size: 13px;")
 
-        self.demo_box = QWidget()
-        self._demo_lay = QHBoxLayout(self.demo_box)
+        self.error.hide()
+        self.demo_box = QScrollArea()
+        self.demo_box.setWidgetResizable(True)
+        self.demo_box.setFrameShape(QFrame.Shape.NoFrame)
+        self.demo_box.setFixedHeight(56)
+        self.demo_box.setStyleSheet("background: transparent;")
+        strip = QWidget()
+        self._demo_lay = QHBoxLayout(strip)
         self._demo_lay.setContentsMargins(0, 0, 0, 0)
+        self.demo_box.setWidget(strip)
         self.demo_buttons: list[QPushButton] = []
 
         col = QVBoxLayout()
-        col.setSpacing(14)
-        col.addWidget(title)
-        col.addWidget(sub)
-        col.addSpacing(8)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(9)
+        tag = QLabel("RESSONÀNCIA MAGNÈTICA MUSCULAR")
+        tag.setObjectName("eyebrow")
+        col.addWidget(tag)
+        col.addWidget(_label("Obre un estudi", "font-size: 32px; font-weight: 600;"))
+        col.addSpacing(9)
         col.addWidget(self.drop_zone)
         col.addWidget(self.error)
         urow = QHBoxLayout()
-        urow.addWidget(QLabel("Les teves inicials (per a l'informe):"))
+        urow.addWidget(QLabel("Inicials del revisor"))
         urow.addWidget(self.user_edit)
-        urow.addWidget(self.user_error)
-        urow.addStretch(1)
+        self.user_error.setWordWrap(True)
+        urow.addWidget(self.user_error, 1)
+        urow.addWidget(_label("Opcionals fins a la validació", "color: palette(mid);"))
         col.addLayout(urow)
-        self.demo_title = QLabel("O prova-ho amb un pacient sintètic de demostració:")
-        self.demo_title.setStyleSheet("color: palette(mid);")
+        self.demo_title = _label("Estudis sintètics de demostració", "font-size: 14px; font-weight: 600;")
         col.addWidget(self.demo_title)
         col.addWidget(self.demo_box)
-        col.addStretch(1)
-        outer = QHBoxLayout(self)
-        outer.addStretch(1)
         inner = QWidget()
-        inner.setMaximumWidth(760)
+        inner.setMaximumWidth(740)
         inner.setLayout(col)
-        outer.addWidget(inner, 4)
-        outer.addStretch(1)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(36, 20, 36, 16)
+        outer.addLayout(header)
+        outer.addStretch(3)
+        outer.addWidget(inner, 0, Qt.AlignmentFlag.AlignHCenter)
+        inner.setMinimumWidth(660)
+        outer.addStretch(4)
         self.set_demo_studies([])
+
+    def set_drag_active(self, active: bool) -> None:
+        w = self.drop_zone
+        w.setProperty("active", active)
+        w.style().unpolish(w)
+        w.style().polish(w)
 
     def set_demo_studies(self, refs: Sequence) -> None:
         while self._demo_lay.count():
@@ -153,16 +145,25 @@ class WelcomeView(QWidget):
                 it.widget().deleteLater()
         self.demo_buttons = []
         for ref in refs:
-            b = QPushButton(ref.id_pseudonim)
+            name = ref.id_pseudonim
+            if hasattr(ref, "seed"):
+                name = ("Compartiments" if ref.sense_contorns else "Músculs") + f"  ·  {ref.seed:02d}"
+            b = QPushButton(name)
+            b.setStyleSheet("QPushButton { background: #1b3047; padding: 6px 15px; }"
+                            "QPushButton:hover { background: #26475e; }")
+            b.setToolTip(ref.id_pseudonim)
             b.clicked.connect(lambda _=False, r=ref: self.studyRequested.emit(r))
             self._demo_lay.addWidget(b)
             self.demo_buttons.append(b)
         self._demo_lay.addStretch(1)
+        if any(not hasattr(ref, "seed") for ref in refs):
+            self.demo_title.setText("Estudis disponibles")
         self.demo_title.setVisible(bool(refs))
         self.demo_box.setVisible(bool(refs))
 
     def show_error(self, text: str) -> None:
         self.error.setText(text)
+        self.error.setVisible(bool(text))
 
     def _user_done(self) -> None:
         t = self.user_edit.text().strip()

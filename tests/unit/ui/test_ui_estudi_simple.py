@@ -230,7 +230,8 @@ def test_talls_grafica_i_barra_d_estat(qapp, win):
     win._open_ref(build_refs(None, True)[0])
     _wait(qapp, win)
     v = win.study
-    assert win.stack.currentWidget() is v and win.progress.isVisibleTo(win)
+    assert win.stack.currentWidget() is v and not win.progress.isVisibleTo(win)
+    assert win.progress.value() == 100
     v.viewer.set_slice(4)
     qapp.processEvents()
     assert v.slice_line.value() == 5                               # la gràfica marca el tall que es veu
