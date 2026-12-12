@@ -126,10 +126,11 @@ def test_closing_the_window_empties_the_session(qapp):
     assert not w.session.is_open
 
 
-def test_main_requires_a_source():
-    from muscledecode.ui.main import main
-    with pytest.raises(SystemExit):
-        main([])
+def test_main_opens_without_arguments_or_with_a_patient_folder(tmp_path):
+    from muscledecode.ui.main import build_parser
+    assert build_parser().parse_args([]).carpeta is None            # pantalla d'inici
+    args = build_parser().parse_args([str(tmp_path), "--usuari", "jtv"])
+    assert args.carpeta == tmp_path and args.usuari == "jtv"
 
 
 def test_expert_grades_fill_the_fingerprint_tab(qapp, win, tmp_path):
@@ -169,6 +170,57 @@ def test_main_rejects_a_doctor_id_with_spaces():
     with pytest.raises(SystemExit):
         from muscledecode.ui.main import main
         main(["--demo", "--usuari", "Joan Tejero"])
+
+
+def test_starviewer_layout_thumbnails_multiview_and_findings(qapp, win, tmp_path):
+    """Visor tipus Starviewer dins de la finestra: miniatures, 1×2 sincronitzat i panell de troballes."""
+    p, rv = win.presenter, win.review
+    win.study_list._open()
+    _wait(qapp, p)
+    assert rv.series.keys() == [rv.volume_combo.itemText(i) for i in range(rv.volume_combo.count())]
+    first, second = rv.series.keys()[:2]
+    assert rv.viewer.title == first and rv.viewer.corner_text("sup_esq").startswith("sintetic_00\n")
+
+    rv.series.itemClicked.emit(rv.series.item(1))           # miniatura → vista activa
+    assert rv.viewer.title == second and rv.volume_combo.currentText() == second
+
+    rv.toolbar.layout_combo.setCurrentText("1×2")           # la vista nova s'omple sola
+    a, b = rv.grid.visible_viewers()
+    assert a.has_volume and b.has_volume and a.title != b.title
+    a.set_slice(0)
+    a.set_slice(a.shape[0] - 1)
+    assert b.current_slice > 0                               # sincronitzats per posició
+    rv.grid.set_active(1)
+    assert rv.volume_combo.currentText() == b.title          # el selector segueix la vista activa
+    assert b.title in win.viewer_status.text()               # barra d'estat: tall, W/L i zoom
+
+    csv = tmp_path / "graus.csv"
+    csv.write_text("id_regio,escala,valor,tall_index,x_mm,y_mm,z_mm\n"
+                   "cuixa.semitendinos.D,mercuri_intern_0_5,4,3,-62.1,-8.4,-318\n", encoding="utf-8")
+    p.load_expert_grades(csv)
+    _wait(qapp, p)
+    assert rv.findings.list.count() == len(win.session.findings) > 0
+    item = next(rv.findings.list.item(i) for i in range(rv.findings.list.count())
+                if "semitendinos" in rv.findings.list.item(i).text())
+    rv.findings.list.itemClicked.emit(item)
+    assert rv.viewer.current_slice == min(3, rv.viewer.shape[0] - 1)
+    p.close_study()
+    assert rv.series.count() == 0 and rv.findings.list.count() == 0 and not b.has_volume
+
+
+def test_slice_shortcuts_move_the_active_view(qapp, win):
+    win.study_list._open()
+    _wait(qapp, win.presenter)
+    rv = win.review
+    keys = {sc.key().toString(): sc for sc in rv._shortcuts}
+    assert set(keys) == {"Up", "Down", "PgUp", "PgDown", "Home", "End"}
+    k = rv.viewer.current_slice
+    keys["Up"].activated.emit()
+    assert rv.viewer.current_slice == k + 1
+    keys["Home"].activated.emit()
+    assert rv.viewer.current_slice == 0
+    keys["End"].activated.emit()
+    assert rv.viewer.current_slice == rv.viewer.shape[0] - 1
 
 
 def test_compartiments_amb_interval_i_revisio(qapp, win):
@@ -247,3 +299,80 @@ def test_seleccio_manual_si_estacio_desconeguda(qapp, win):
     p.close_study()
     assert not v.thigh_panel.isVisible() and s.compartiments is None
     assert v.viewer.overlay_array() is None and v.muscles.count() == 0
+
+
+def _segmented_thigh(qapp, win, first=3, last=8):
+    p, v = win.presenter, win.review
+    p.open_study(synthetic_ref(seed=7, sense_contorns=True))
+    _wait(qapp, p)
+    v.analyze_button.click()
+    _wait(qapp, p)
+    v.viewer.set_slice(last)
+    v.first_button.click()
+    v.viewer.set_slice(first)
+    v.last_button.click()
+    v.segment_button.click()
+    _wait(qapp, p)
+    return p, v, win.session
+
+
+def test_jo10_stale_interval_next_incident_and_warnings(qapp, win):
+    from dataclasses import replace
+    p, v, s = _segmented_thigh(qapp, win)
+    assert "calculat" in v.interval.text() and "desactualitzat" not in v.interval.text()
+    assert v.warn_label.text().startswith(("Avisos:", "Cap avís"))
+    assert not v.next_issue_button.isEnabled()                      # cap omissió: res on saltar
+
+    s.compartiments = replace(s.compartiments, omissions={4: "SENSE_COS", 7: "SENSE_FEMUR"})
+    v.viewer.set_slice(0)
+    p._update_interval()
+    assert v.next_issue_button.isEnabled()
+    for esperat in (4, 7, 4):                                       # torna al primer
+        v.next_issue_button.click()
+        assert v.viewer.current_slice == esperat
+    assert "Talls omesos: 5, 8" in v.thigh_info.text()
+
+    v.viewer.set_slice(1)                                           # moure un límit
+    v.last_button.click()
+    assert "desactualitzat" in v.interval.text()
+    p.close_study()
+    assert not v.next_issue_button.isEnabled()
+
+
+def test_jo10_single_slice_and_reversed_interval(qapp, win):
+    p, v, s = _segmented_thigh(qapp, win, first=8, last=3)          # límits en ordre invers
+    assert "4–9" in v.interval.text()
+    v.viewer.set_slice(5)
+    v.first_button.click()
+    v.last_button.click()                                           # un únic tall
+    assert v.segment_button.isEnabled() and "6–6" in v.interval.text()
+
+
+def test_report_tab_explains_why_there_is_no_report(qapp, win):
+    p, v, s = win.presenter, win.review, win.session
+    assert "Obre la carpeta" in v.report.status.text()
+    p.open_study(synthetic_ref(seed=7, sense_contorns=True))
+    _wait(qapp, p)
+    p.refresh_report()
+    assert "Analitzar" in v.report.status.text()
+    v.analyze_button.click()
+    _wait(qapp, p)
+    p.refresh_report()
+    assert "regions de compartiment" in v.report.status.text() and "Compartiments" in v.report.status.text()
+    assert not v.report.save_button.isVisible()
+
+
+def test_t1_three_demo_studies_in_a_row_do_not_mix_sessions(qapp, win):
+    p, s = win.presenter, win.session
+    vistos = []
+    for i in range(3):
+        win.study_list.list.setCurrentRow(i)
+        win.study_list._open()
+        _wait(qapp, p)
+        win.review.analyze_button.click()
+        _wait(qapp, p)
+        assert s.study.id_pseudonim == f"sintetic_{i:02d}" and s.compartiments is None
+        vistos.append(len(s.findings))
+        p.close_study()
+        assert not s.is_open and not s.findings and not s.masks and s.fingerprint is None
+    assert all(n > 0 for n in vistos)

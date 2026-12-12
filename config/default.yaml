@@ -47,3 +47,7 @@ demo:
 
 grading:
   politica_no_calibrat: no_avaluable       # PROPOSTA D4 pendent d'acord de l'equip
+
+# R1 · JO-4. Desar l'informe final en PDF (única escriptura al disc). Claus = DEFAULTS_INFORME.
+informe:
+  exportacio_autoritzada: false            # Sintètics sempre; casos clínics només amb autorització explícita de l'organització

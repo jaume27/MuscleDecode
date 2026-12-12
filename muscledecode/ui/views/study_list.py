@@ -14,11 +14,11 @@ class StudyListView(QWidget):
         super().__init__(parent)
         self._refs: list = []
         self.list = QListWidget()
-        self.open_button = QPushButton("Obrir estudi")
+        self.open_button = QPushButton("Tornar a obrir")
         self.open_button.clicked.connect(self._open)
         self.list.itemDoubleClicked.connect(lambda *_: self._open())
         lay = QVBoxLayout(self)
-        lay.addWidget(QLabel("Estudis"))
+        lay.addWidget(QLabel("Pacients d'aquesta sessió"))
         lay.addWidget(self.list, 1)
         lay.addWidget(self.open_button)
 

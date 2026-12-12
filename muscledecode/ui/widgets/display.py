@@ -106,6 +106,33 @@ def contour_overlay(masks: Sequence[np.ndarray], shape: tuple[int, int],
     return out
 
 
+def view_to_index(x_mm: float, y_mm: float, shape_hw: tuple[int, int], pixel_mm: tuple[float, float],
+                  flip_x: bool, flip_y: bool) -> tuple[float, float]:
+    """JO-11: punt de la vista (mm, origen a la cantonada del píxel de dalt a l'esquerra) → índexs
+    ``(fila, columna)`` de l'array ``data[k]``. El centre d'un píxel és un índex enter. Té en compte
+    l'espaiat i les inversions dels eixos de ``screen_slice``; el zoom i el desplaçament ja els desfà
+    el ViewBox en passar de l'escena a la vista."""
+    h, w = shape_hw
+    col = float(x_mm) / float(pixel_mm[0]) - 0.5
+    row = float(y_mm) / float(pixel_mm[1]) - 0.5
+    if flip_x:
+        col = (w - 1) - col
+    if flip_y:
+        row = (h - 1) - row
+    return row, col
+
+
+def index_to_view(row: float, col: float, shape_hw: tuple[int, int], pixel_mm: tuple[float, float],
+                  flip_x: bool, flip_y: bool) -> tuple[float, float]:
+    """Inversa de ``view_to_index``."""
+    h, w = shape_hw
+    if flip_x:
+        col = (w - 1) - col
+    if flip_y:
+        row = (h - 1) - row
+    return (col + 0.5) * float(pixel_mm[0]), (row + 0.5) * float(pixel_mm[1])
+
+
 def mask_slice(mask3d: np.ndarray, k: int, flip_x: bool, flip_y: bool) -> np.ndarray:
     m = np.asarray(mask3d)[k]
     if flip_x:
@@ -198,3 +225,128 @@ def fingerprint_rows(fp: Optional[dict]) -> list[FilaEmpremta]:
     ordre += sorted(musculs - set(ordre), key=lambda m: (str(m[0]), str(m[1])))
     return [FilaEmpremta(est, mus, _cella(per.get(f"{est}.{mus}.D")), _cella(per.get(f"{est}.{mus}.E")))
             for est, mus in ordre]
+
+
+# --- Visor tipus Starviewer: càlculs sense Qt ------------------------------------------------------
+
+# Preajustos de finestra/nivell. En RM la intensitat no té unitats fixes (no és TC): els preajustos
+# són percentils del volum, no valors absoluts.
+WL_PRESETS: dict[str, tuple[float, float]] = {
+    "Automàtic (1–99,5 %)": (1.0, 99.5),
+    "Contrast alt (5–95 %)": (5.0, 95.0),
+    "Rang complet (0–100 %)": (0.0, 100.0),
+    "Greix brillant (50–99,5 %)": (50.0, 99.5),
+}
+LAYOUTS: dict[str, tuple[int, int]] = {"1×1": (1, 1), "1×2": (1, 2), "2×2": (2, 2)}
+
+
+def levels_from_preset(data: np.ndarray, preset: str) -> tuple[float, float]:
+    lo_p, hi_p = WL_PRESETS[preset]
+    v = np.asarray(data, dtype=float)
+    v = v[np.isfinite(v)]
+    if v.size == 0:
+        return 0.0, 1.0
+    lo, hi = (float(x) for x in np.percentile(v, [lo_p, hi_p]))
+    return (lo, hi) if hi > lo else (lo, lo + 1.0)
+
+
+def to_window_level(lo: float, hi: float) -> tuple[float, float]:
+    """(mínim, màxim) → (amplada W, nivell L), com els mostra un visor DICOM."""
+    return float(hi - lo), float((hi + lo) / 2.0)
+
+
+def from_window_level(w: float, l: float) -> tuple[float, float]:
+    w = max(float(w), 1e-6)
+    return float(l - w / 2.0), float(l + w / 2.0)
+
+
+def drag_window_level(w: float, l: float, dx: float, dy: float, rang: float) -> tuple[float, float]:
+    """Arrossegar com a Starviewer: horitzontal = amplada (contrast), vertical = nivell (brillantor).
+
+    `rang` és el rang d'intensitats del volum; 1 píxel = 0,5 % del rang. Cap amunt = més brillant.
+    """
+    pas = max(float(rang), 1e-6) * 0.005
+    return max(w + dx * pas, pas), l - dy * pas
+
+
+def distance_mm(p1: Sequence[float], p2: Sequence[float]) -> float:
+    """Distància entre dos punts de la pantalla, que ja estan en mm (la imatge es pinta en mm)."""
+    return float(np.hypot(float(p2[0]) - float(p1[0]), float(p2[1]) - float(p1[1])))
+
+
+def _coma(x: float, dec: int) -> str:
+    return f"{x:.{dec}f}".replace(".", ",")
+
+
+def corner_texts(pseudonim: str, serie: str, k: int, nz: int, w: Optional[float], l: Optional[float],
+                 pixel_mm: Optional[tuple[float, float]] = None, zoom: float = 1.0,
+                 fora_de_rang: bool = False) -> dict[str, str]:
+    """Text de les quatre cantonades. Només pseudònim: mai nom, data de naixement ni identificadors.
+
+    `fora_de_rang`: la vista està sincronitzada a una posició que aquesta sèrie no cobreix.
+    """
+    wl = f"W {w:.0f}  L {l:.0f}" if w is not None and l is not None else "W —  L —"
+    px = f"píxel {_coma(pixel_mm[0], 2)}×{_coma(pixel_mm[1], 2)} mm" if pixel_mm else ""
+    tall = f"Tall {k + 1}/{nz}" + ("\nfora del volum (sinc.)" if fora_de_rang else "")
+    return {"sup_esq": f"{pseudonim}\n{serie}", "sup_dreta": tall,
+            "inf_esq": wl, "inf_dreta": f"Zoom {_coma(zoom, 1)}×" + (f"\n{px}" if px else "")}
+
+
+def world_z(affine: np.ndarray, shape: Sequence[int], k: int) -> np.ndarray:
+    """Punt físic (mm) del centre del tall `k` d'un volum `(z, y, x)`."""
+    a = np.asarray(affine, dtype=float)
+    nz, ny, nx = shape
+    return (a @ np.array([(nx - 1) / 2.0, (ny - 1) / 2.0, float(k), 1.0]))[:3]
+
+
+def sync_position(src_affine, src_shape, k: int, dst_affine, dst_shape) -> tuple[int, bool]:
+    """(tall del destí més proper a la mateixa posició física, si aquesta posició és dins del destí).
+
+    Es fa amb l'afí de cada volum, no amb el número de tall: T1 i STIR poden tenir gruixos diferents.
+    «Dins» admet mig tall de marge a cada extrem.
+    """
+    p = world_z(src_affine, src_shape, k)
+    inv = np.linalg.inv(np.asarray(dst_affine, dtype=float))
+    kz = float((inv @ np.append(p, 1.0))[2])
+    nz = int(dst_shape[0])
+    return int(np.clip(int(round(kz)), 0, nz - 1)), bool(-0.5 <= kz <= nz - 0.5)
+
+
+def sync_slice(src_affine, src_shape, k: int, dst_affine, dst_shape) -> int:
+    """Només el tall de `sync_position` (el més proper, encara que quedi fora)."""
+    return sync_position(src_affine, src_shape, k, dst_affine, dst_shape)[0]
+
+
+def thumbnail(data: np.ndarray, affine: np.ndarray, max_px: int = 96) -> np.ndarray:
+    """Tall central en uint8 (fila 0 = dalt), reduït a `max_px` píxels de costat, per a la tira de sèries."""
+    vol = np.asarray(data)
+    ss = screen_slice(vol, affine, vol.shape[0] // 2)
+    img = np.nan_to_num(ss.image.astype(float))
+    step = max(1, int(np.ceil(max(img.shape) / max_px)))
+    img = img[::step, ::step]
+    lo, hi = auto_levels(vol)
+    out = np.clip((img - lo) / max(hi - lo, 1e-6), 0, 1) * 255
+    return np.ascontiguousarray(out.astype(np.uint8))
+
+
+@dataclass(frozen=True)
+class FilaTroballa:
+    id: str
+    text: str                     # el que es veu a la llista
+    detall: str                   # tooltip: afirmació completa, origen, camps de suport
+    estat: str
+    tall_index: Optional[int]
+
+
+def finding_rows(findings) -> list[FilaTroballa]:
+    """Troballes ordenades per regió (alfabètic); les globals, sense regió, al final."""
+    def clau(f):
+        return (f.id_regio is None, f.id_regio or "", f.id)
+    out = []
+    for f in sorted(findings.values() if hasattr(findings, "values") else findings, key=clau):
+        tall = next((e.tall_index for e in f.evidencia if e.tall_index is not None), None)
+        regio = (f.id_regio or "global").replace("_", " ")
+        txt = f"[{f.estat}] {regio}: {f.afirmacio}" + (f"  · tall {tall + 1}" if tall is not None else "")
+        det = f"{f.afirmacio}\nOrigen: {f.origen}\nSuport: " + ", ".join(f.camps_suport)
+        out.append(FilaTroballa(f.id, txt, det, f.estat, tall))
+    return out
