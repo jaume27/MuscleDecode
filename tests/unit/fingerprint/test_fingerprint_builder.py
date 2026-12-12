@@ -54,6 +54,17 @@ def test_omple_tots_els_blocs(fp):
     assert [r["id"] for r in fp["referencies"]] == ["lawal_2021", "li_2015"]
 
 
+def test_serie_sense_gruix_de_tall_omet_la_clau():
+    """C8 de R1: sense SliceThickness el gruix és None; no s'inventa ni es copia de la separació."""
+    import dataclasses
+
+    sense = [dataclasses.replace(s, gruix_tall_mm=None) for s in fx.series()]
+    fp = build_fingerprint(**fx.build_kwargs(series=sense))
+    entrades = fp["adquisicio"]["series"]
+    assert entrades and all("gruix_tall_mm" not in e for e in entrades)
+    assert all(e["separacio_talls_mm"] == s.separacio_talls_mm for e, s in zip(entrades, sense))
+
+
 def test_regions_en_ordre_del_cataleg(fp):
     # Ordre de labels.py (cuixa: … sartori, gracil, … adductor_major), no el d'entrada.
     assert [r["id_regio"] for r in fp["regions"]] == ["cuixa.sartori.D", "cuixa.gracil.E", "cuixa.adductor_major.E"]

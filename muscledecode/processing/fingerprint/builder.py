@@ -140,10 +140,13 @@ def _series_entry(s: SeriesInfo) -> dict[str, Any]:
         "sequencia": s.sequence.value,
         "estacio": s.estacio_estimada,
         "n_talls": int(s.n_talls),
-        "gruix_tall_mm": float(s.gruix_tall_mm),
-        "separacio_talls_mm": float(s.separacio_talls_mm),
         "z_reinicia": bool(s.z_reinicia),
     }
+    # C8 (R1): sense SliceThickness, `io` deixa el gruix a None. Un valor absent no s'inventa:
+    # la clau s'omet (l'esquema no l'exigeix) i l'informe no en diu res.
+    for clau, v in (("gruix_tall_mm", s.gruix_tall_mm), ("separacio_talls_mm", s.separacio_talls_mm)):
+        if v is not None:
+            out[clau] = float(v)
     if s.camp_T is not None:
         out["camp_T"] = float(s.camp_T)
     if s.fabricant is not None:
