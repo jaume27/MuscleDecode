@@ -220,3 +220,22 @@ def bone_axis_angles(
         cosang = abs(float(axis @ normal))
         out.append({"lateralitat": side, "angle_graus": float(np.degrees(np.arccos(min(cosang, 1.0)))), "n_talls": len(pts)})
     return out
+
+
+def nodata_slice_runs(image: np.ndarray) -> list[tuple[int, int]]:
+    """Trams ``(k0, k1)`` inclusius de talls sense cap dada (tot NaN) d'un volum fusionat (PO-12)."""
+    data = np.asarray(image)
+    if data.ndim != 3 or not np.issubdtype(data.dtype, np.floating):
+        return []
+    buit = ~np.isfinite(data).any(axis=(1, 2))
+    runs, k = [], 0
+    while k < buit.size:
+        if buit[k]:
+            k1 = k
+            while k1 + 1 < buit.size and buit[k1 + 1]:
+                k1 += 1
+            runs.append((k, k1))
+            k = k1 + 1
+        else:
+            k += 1
+    return runs
