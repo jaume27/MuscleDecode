@@ -12,7 +12,10 @@ memòria, sense dependències noves):
    (cortical). Es tria el candidat més fosc al voltant i s'hi afegeix la cortical per dilatació.
    Sense fèmur, el tall no es segmenta (el centre dels sectors seria arbitrari).
 3. **Envolupant muscular** = cuixa menys el greix subcutani. El gruix del subcutani es mesura en 180
-   raigs des del centre del fèmur: és el tram brillant que comença a la pell. Després es pren el
+   raigs des del centre del fèmur: és el tram brillant que comença a la pell. «Brillant» vol dir per
+   sobre del greix subcutani local del raig menys 3σ del soroll (σ robusta a la banda subcutània), i
+   mai per sota d'Otsu. Així un múscul infiltrat d'intensitat intermèdia no es confon amb greix
+   subcutani (PO-10). Després es pren el
    quantil 25 en una finestra circular de ≈ 120°. Un raig que entra en un múscul greixós dona un tram
    massa llarg i el quantil el descarta, així que el múscul (patologia) **no** s'esborra (9.2: «un
    múscul greixós continua sent múscul»). S'hi afegeix l'envolupant convexa del teixit fosc (múscul
@@ -22,6 +25,9 @@ memòria, sense dependències noves):
    dreta medial és −x; a l'esquerra, +x). Les fronteres segueixen els septes intermusculars, que
    surten de la línia aspra (posterior del fèmur): anterior [−105°, 90°), medial [90°, 160°),
    posterior la resta. **PROPOSTA**: no hi ha cap font que les fixi.
+
+Context opcional: ``{"referencies": {"femur": màscara (z, y, x)}}`` substitueix la detecció del fèmur
+(fèmur dibuixat per un expert, o el de referència per separar errors de detecció i de frontera, PO-10).
 
 Sortida: una ``MuscleMask`` per compartiment i costat, amb ``id_regio`` ``cuixa.compartiment_<c>.<D|E>``
 i ``compartiment=<c>``, ``font="compartiments"``, ``confianca=None`` i **sempre**
@@ -74,7 +80,11 @@ DEFAULT_COMPARTMENT_PARAMS: dict[str, Any] = {
     "area_medul_la_mm2": (20.0, 2000.0),  # PROPOSTA
     "fraccio_min_raigs_valids": 0.3,  # PROPOSTA
     "area_min_component_fosc_mm2": 50.0,  # PROPOSTA: deixa fora vasos del subcutani (safena)
-    "fraccio_min_classe_contrast": 0.01,  # PROPOSTA: classe d'Otsu minoritària < 1 % → sense contrast
+    "fraccio_min_classe_contrast": 0.01,
+    "k_sigma_greix": 3.0,            # PROPOSTA: el greix subcutani local menys 3σ del soroll
+    "suavitzat_perfil_mm": 2.5,      # PROPOSTA: mediana al llarg del raig
+    "persistencia_fosc_mm": 2.0,     # PROPOSTA: la vora del múscul ha de ser fosca ≥ 2 mm seguits
+    "marge_os_mm": 2.0,              # PROPOSTA: el volum parcial de la cortical compta com a os  # PROPOSTA: classe d'Otsu minoritària < 1 % → sense contrast
 }
 
 _ETIQUETA_BASE = 900  # etiquetes de màscara dels compartiments (fora del rang dels músculs)
@@ -164,31 +174,68 @@ def _envolupant(img: np.ndarray, cuixa: np.ndarray, femur: np.ndarray, thr: floa
     dins_img = (ji >= 0) & (ji < pla.shape[0]) & (iI >= 0) & (iI < pla.shape[1])
     jc, ic = np.clip(ji, 0, pla.shape[0] - 1), np.clip(iI, 0, pla.shape[1] - 1)
     dins = dins_img & cuixa[jc, ic]
-    brill = img[jc, ic] > thr
-    os_ = femur[jc, ic]
-
-    R = np.full(n_r, np.nan)
-    t = np.full(n_r, np.nan)
+    perfil = img[jc, ic]
+    px_os = float(np.sqrt(abs(np.linalg.det(pla.a))))
+    n_os = max(1, int(round(float(p["marge_os_mm"]) / px_os)))
+    os_ = ndimage.binary_dilation(femur, iterations=n_os)[jc, ic]  # el volum parcial de la cortical compta com a os
+    n_pers = max(1, int(round(float(p["persistencia_fosc_mm"]) / pas)))
     vora = float(p["vora_pell_mm"])
+    w = max(1, int(round(float(p["suavitzat_perfil_mm"]) / pas))) | 1
+    k_sigma = float(p["k_sigma_greix"])
+
+    # 1a passada: distància pell→cada mostra, perfil suavitzat i nivell local del greix subcutani
+    R = np.full(n_r, np.nan)
+    segs: list[Optional[np.ndarray]] = [None] * n_r
+    nivell = np.full(n_r, np.nan)
     for k in range(n_r):
         fora = np.flatnonzero(~dins[k] & (rr > 0))
         last = (fora[0] - 1) if fora.size else rr.size - 1
         if last <= 0:
             continue
         R[k] = rr[last]
-        # cap endins des de la pell: primer tram brillant que comença a ≤ vora mm de la pell
-        seg = np.arange(last, -1, -1)
-        b = brill[k, seg]
+        seg = np.arange(last, -1, -1)  # cap endins des de la pell
+        prof = ndimage.median_filter(perfil[k, seg], size=w, mode="nearest")
         dist = R[k] - rr[seg]
+        segs[k] = np.vstack([seg, dist, prof])
+        b = prof[(dist >= 1.0) & (dist <= vora)]  # sense el volum parcial de la pell (1 mm)
+        if b.size:
+            nivell[k] = float(np.median(b))
+    if not np.isfinite(nivell).any():
+        return None
+    # σ del soroll a la banda de greix subcutani: MAD del residu respecte de la mediana 3×3 (no
+    # depèn del biaix lent). El residu x − mediana₉ té σ ≈ 1,08·σ per a soroll gaussià.
+    px = float(np.sqrt(abs(np.linalg.det(pla.a))))
+    dt = ndimage.distance_transform_edt(cuixa) * px
+    banda_px = (dt >= 1.0) & (dt <= vora) & np.isfinite(img)
+    if banda_px.sum() < 10:
+        return None
+    resid = (img - ndimage.median_filter(img, size=3))[banda_px]
+    sigma = 1.4826 * float(np.median(np.abs(resid - np.median(resid)))) / 1.08
+    # Llindar per raig: per sota del greix subcutani local en k·σ, i mai per sota d'Otsu. Amb els
+    # músculs infiltrats (intensitat intermèdia) Otsu els comptaria com a greix; aquest llindar no,
+    # sempre que la diferència amb el greix pur superi el soroll (PO-10).
+    thr_r = np.where(np.isfinite(nivell), np.maximum(thr, nivell - k_sigma * sigma), thr)
+
+    t = np.full(n_r, np.nan)
+    for k in range(n_r):
+        if segs[k] is None:
+            continue
+        seg_i, dist, prof = segs[k][0].astype(np.intp), segs[k][1], segs[k][2]
+        b = prof > thr_r[k]
         inici = np.flatnonzero(b & (dist <= vora))
         if inici.size == 0:
             continue
-        s0 = inici[0]
-        fi = np.flatnonzero(~b[s0:])
-        if fi.size == 0:
+        # El tram acaba al primer punt on el perfil queda fosc durant ``persistencia_fosc_mm``
+        # seguits (una baixada aïllada és soroll, no la vora d'un múscul).
+        fosc = ~b[inici[0]:]
+        if fosc.size < n_pers:
             continue
-        e = s0 + fi[0]
-        if os_[k, seg[e]] or os_[k, seg[max(e - 1, 0)]]:
+        seguits = np.convolve(fosc.astype(int), np.ones(n_pers, int), mode="valid") == n_pers
+        cand = np.flatnonzero(seguits)
+        if cand.size == 0:
+            continue
+        e = inici[0] + cand[0]
+        if os_[k, seg_i[e]] or os_[k, seg_i[max(e - 1, 0)]]:
             continue  # brillant fins a l'os: múscul greixós o greix intermuscular continu
         t[k] = dist[e]
     valids = np.isfinite(t)
@@ -215,7 +262,9 @@ def _envolupant(img: np.ndarray, cuixa: np.ndarray, femur: np.ndarray, thr: floa
     env[jg, ig] = r < lim
     # Unió amb l'envolupant convexa del teixit fosc (múscul no greixós): recupera els músculs que
     # toquen el greix intermuscular quan no es veu la fàscia.
-    fosc = cuixa & (img <= thr) & ~femur
+    thr_pix = np.zeros(cuixa.shape)
+    thr_pix[jg, ig] = (1 - f) * thr_r[k0] + f * thr_r[k1]
+    fosc = (dt > vora) & (img <= thr_pix) & ~femur  # sense el volum parcial de la pell
     lab, n = ndimage.label(fosc)
     if n:
         mides = np.bincount(lab.ravel())
@@ -308,6 +357,11 @@ class CompartmentSegmenter:
         area_px, px_mm = sx * sy, min(sx, sy)
         cos = body_mask(d)
         finite = np.isfinite(d)
+        femur_ref = (context.get("referencies") or {}).get("femur")
+        if femur_ref is not None:
+            femur_ref = np.asarray(femur_ref, dtype=bool)
+            if femur_ref.shape != d.shape:
+                raise SegmentationError("REFERENCIA_INVALIDA", f"femur {femur_ref.shape} ≠ volum {d.shape}")
 
         out = {(c, lat): np.zeros(d.shape, dtype=bool) for c in COMPARTIMENTS_CUIXA for lat in _COSTATS}
         femur_all = np.zeros(d.shape, dtype=bool)
@@ -338,7 +392,11 @@ class CompartmentSegmenter:
                     omissio[lat][k] = "CUIXA_SENSE_CONTRAST"  # només la vora: no hi ha greix i múscul
                     resum.setdefault(k, "CUIXA_SENSE_CONTRAST")
                     continue
-                fem = _femur(d[k], cuixa, thr, area_px, p, px_mm)
+                if femur_ref is not None:  # fèmur lliurat (expert o referència sintètica)
+                    fem = femur_ref[k] & cuixa
+                    fem = fem if fem.any() else None
+                else:
+                    fem = _femur(d[k], cuixa, thr, area_px, p, px_mm)
                 if fem is None:
                     omissio[lat][k] = "SENSE_FEMUR"
                     resum.setdefault(k, "SENSE_FEMUR")
@@ -374,6 +432,8 @@ class CompartmentSegmenter:
         femur_all.flags.writeable = False
         refs["femur"] = femur_all
         origen = {k: "automatica" for k in refs}
+        if femur_ref is not None:
+            origen["femur"] = "context"
         omissions = {rid: dict(sorted(omissio[m.muscle.lateralitat].items())) for rid, m in masks.items()}
         return SegmentationResult(masks=masks, referencies=refs, landmarks=Landmarks(),
                                   origen_referencies=origen, talls_sense_segmentacio=dict(sorted(resum.items())),
