@@ -238,3 +238,40 @@ full = reinsereix_resultat(res, vol, primer)           # màscares, referències
 - **Joan · `app/usecases/segment_thighs.py`:** substituir el retall i la reinserció manuals per `retalla_interval` i `reinsereix_resultat`. Així `ThighPreview` conserva `referencies`, `geometry`, `interval` i `omissions` (avui les perd).
 - **Joan · `ui/presenters/review.py`:** afegir els textos de `COSTAT_ABSENT` («només es veu l'altra cuixa») i `LATERALITAT_INCERTA` («no es pot atribuir el costat»), i mostrar les omissions per costat.
 - **Jaume:** les referències arriben a la graella del volum complet amb `geometry` i `origen_referencies`, a punt per a `relative_intensity_t1_detallat` (JA-13).
+
+## PO-11 · Correcció segura i regeneració de referències (`r2/po11-correccio`)
+
+Apilada sobre `r2/po9-cobertura`. Protocol per a JO-11 (editor del visor) i JO-12 (recàlcul):
+
+```python
+from muscledecode.processing.segmentation import aplica_correccio
+
+c = aplica_correccio(res, vol, "cuixa.compartiment_anterior.D", {tall: poligon_fila_columna})
+if c.acceptada:
+    res = c.resultat            # versió nova (c.versio); l'original no es toca
+    recalcula(c.dependencies)   # {"area": …, "asimetria": …, "greix_t1": …, "talls_referencies": …}
+else:
+    mostra(c.motiu, c.solapaments)   # "SOLAPAMENT" i {id_regio: vòxels}: res no ha canviat
+```
+
+| Situació | Resultat |
+|---|---|
+| Polígon vàlid sense solapament | `acceptada=True`, `versio + 1`, màscara amb `font="corregit_metge"` i omissions de la regió eliminades als talls corregits |
+| Solapament amb una altra regió | `acceptada=False`, `motiu="SOLAPAMENT"`, `solapaments` per regió. Retorna el **mateix** resultat: ni versió ni referències canvien |
+| Polígon en forma de 8 | `ContourEditError("POLIGON_AUTOINTERSECAT")` |
+| Vèrtexs fora de la imatge, < 3 vèrtexs, no finits | Codis de la PO-6 (`POLIGON_FORA_DEL_TALL`, `POLIGON_INVALID`) |
+| Tall fora de `res.interval` | `TALL_FORA_INTERVAL`: cap contorn fora de l'interval (C1) |
+| Volum d'una altra graella | `GEOMETRIA_INCOMPATIBLE` |
+| Esborrar tots els talls | Màscara `no_identificable` (acceptada, versió nova) |
+
+**Referències.** Als talls corregits es recalcula `greix_subcutani`, que depèn de l'envolupant dels músculs, si és d'origen `automatica`. Les del context, i `cos`, `fons` i `femur`, es conserven tal com eren (el mateix objecte). Fora de l'interval continuen sense calcular.
+
+**Dependències:**
+- `area`: la regió.
+- `asimetria`: la regió i la seva parella D/E.
+- `greix_t1`: totes les regions amb contorn als talls on ha canviat `greix_subcutani`, perquè la seva intensitat relativa en depèn. Si no ha canviat, només la regió.
+- `talls_referencies`: els talls on ha canviat `greix_subcutani`.
+
+**Proves:** 11 tests (`tests/unit/segmentation/test_correccio_po11.py`). Si es treu la regeneració de referències, el test corresponent falla.
+
+**Integració pendent (Joan):** cridar `aplica_correccio` des de l'editor (JO-11). Conservar `c.resultat` i la seva `versio` a la sessió, i passar `c.dependencies` al recàlcul (JO-12, C4).

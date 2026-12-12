@@ -7,12 +7,16 @@ clàssic per compartiments de cuixa, PO-5). Els segmentadors preentrenat i assis
 from .base import SegmentationError, SegmentationResult, Segmenter
 from .compartments import COMPARTIMENTS_CUIXA, DEFAULT_COMPARTMENT_PARAMS, CompartmentSegmenter
 from .confidence import LLINDAR_REVISIO, plausibilitat_mascara, requereix_revisio, segmentation_confidence
+from .correction import CorrectionResult, aplica_correccio, es_autointersecat
 from .edit import ContourEditError, apply_contour_correction, edit_contour
 from .interval import afi_retall, reinsereix_resultat, retalla_interval
 from .expert_import import FONTS_ACCEPTADES, ExpertImportSegmenter
 from .references import DEFAULT_REFERENCE_PARAMS, REFERENCIES_REQUERIDES, referencies_automatiques
 
 __all__ = [
+    "CorrectionResult",
+    "aplica_correccio",
+    "es_autointersecat",
     "afi_retall",
     "reinsereix_resultat",
     "retalla_interval",
