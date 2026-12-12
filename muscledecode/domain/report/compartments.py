@@ -28,7 +28,7 @@ class CompartmentReport:
     partial: bool
 
     def current(self, review: CompartmentReview, data: Assessment) -> bool:
-        return (not review.blocking() and review.revision == revision(data)
+        return (not review.blocking() and review.revision == revision(data) == revision(review.data)
                 and self.version == _version(review))
 
 
@@ -43,7 +43,7 @@ def build_compartment_report(review: CompartmentReview, data: Assessment) -> Com
         raise ReportNotReadyError("decisions pendents, dependents o desactualitzades")
     result = data.result
     prov = result.proveniencia
-    partial = len(result.regions) != 6 or not data.items
+    partial = len(result.regions) != 6 or not data.items or bool(data.no_avaluat)
     rows = []
     records = review.machine.records
     for item in data.items:
@@ -51,8 +51,13 @@ def build_compartment_report(review: CompartmentReview, data: Assessment) -> Com
         accepted = record.estat == "acceptada"
         if not accepted or item.efectes or item.talls_valids != item.talls_seleccionats:
             partial = True
-        value = (f"{str(item.valor).replace('.', ',')} {item.unitat}" if accepted
-                 else record.decision.motiu or record.estat)
+        # C2 compta des de zero. Tots els índexs de l'informe segueixen el visor.
+        if not accepted:
+            value = record.decision.motiu or record.estat
+        elif item.unitat == "tall":
+            value = f"tall {int(item.valor) + 1}"
+        else:
+            value = f"{str(item.valor).replace('.', ',')} {item.unitat}"
         coverage = f"{len(item.talls_valids)}/{len(item.talls_seleccionats)}"
         rows.append(f"{item.key} · {value} · {record.estat} ({record.usuari}) · {item.metode} · "
                     f"cobertura {coverage} · talls vàlids {_slices(item.talls_valids)}")
@@ -61,7 +66,10 @@ def build_compartment_report(review: CompartmentReview, data: Assessment) -> Com
         for e in item.efectes:
             i = e.incident
             position = f" · tall {i.tall + 1}" if i.tall is not None else ""
-            rows.append(f"QC · {i.abast}{position} · {i.tipus} · {e.efecte} · {i.motiu}")
+            if len(e.talls) > 1:
+                position = f" · talls {_slices(e.talls)}"
+            note = " · sense regla" if e.sense_regla else ""
+            rows.append(f"QC · {i.abast}{position} · {i.tipus} · {e.efecte}{note} · {i.motiu}")
     sources = []
     for r in result.regions:
         sources.append(f"{r.id_regio} · contorns v{r.versio_contorns} · talls {_slices(r.talls_seleccionats)}")
@@ -80,7 +88,8 @@ def build_compartment_report(review: CompartmentReview, data: Assessment) -> Com
         ("Interval i omissions", sources),
         ("Mesures calculades per compartiment", rows),
         ("Correccions", [f"{k} · {user} · versió {v[:12]}" for k, user, v in review.corrections] or ["Cap"]),
-        ("Limitacions", [*prov.avisos, "Els compartiments no equivalen a músculs individuals ni a graus experts."]),
+        ("Limitacions", [*prov.avisos, *data.no_avaluat,
+                         "Els compartiments no equivalen a músculs individuals ni a graus experts."]),
     ]
 
     def render(name, html):

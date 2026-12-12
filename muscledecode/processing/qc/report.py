@@ -118,12 +118,17 @@ def run_qc(
         except GeometryError as exc:
             error_orient = True
             incid.append(_inc("orientacio", uid, "s'atura el cas: geometria no fiable", motiu=str(exc)))
+    rangs: dict[str, tuple[int, int]] = {}  # series_uid → talls (k0, k1) al volum fusionat
+    for fv in (fused, fused_ff):
+        if fv is not None:
+            for uid_f, r in getattr(fv, "talls_per_estacio", {}).items():
+                rangs.setdefault(str(uid_f), (int(r[0]), int(r[1])))
     for s in series:
         uid = str(getattr(s, "series_uid", ""))
         if getattr(s, "z_reinicia", False):
             incid.append(_inc("z_reinicia", uid, "cal encadenar els blocs per continuïtat anatòmica (io)"))
         gruix = getattr(s, "gruix_tall_mm", None)
-        if gruix is not None and gruix > p["gruix_max_topografia_mm"]:
+        if gruix is not None and np.isfinite(gruix) and gruix > p["gruix_max_topografia_mm"]:
             incid.append(
                 _inc(
                     "gruix_tall",
@@ -161,8 +166,11 @@ def run_qc(
                 incid.append(_inc("moviment_entre_estacions", m["estacio"], "registre rígid pendent; revisar contorns al solapament", **m))
             elif m.get("estat") == "no_avaluable":
                 no_eval.append({"comprovacio": "moviment_entre_estacions", "abast": m["estacio"], "motiu": m["motiu"]})
-        for gap in fv.buits_mm:
-            incid.append(_inc("buit_cobertura", nom, "cap gradient travessa el buit; cobertura no contínua", buit_mm=gap))
+        runs = checks.nodata_slice_runs(np.asarray(fv.volume.data))
+        for n, gap in enumerate(fv.buits_mm):
+            extra = {"rang_talls": runs[n]} if len(runs) == len(fv.buits_mm) else {}
+            incid.append(_inc("buit_cobertura", nom, "cap gradient travessa el buit; cobertura no contínua",
+                              buit_mm=gap, **extra))
 
     # --- Truncament per múscul --------------------------------------------------------------------
     if masks is None or fused is None:
@@ -273,6 +281,13 @@ def run_qc(
         no_eval.append(
             {"comprovacio": "ff_greix_subcutani", "motiu": "cal fused_ff i referencies['greix_subcutani'] de la segmentació"}
         )
+
+    # Abast en talls de les incidències d'estació (PO-12; el fa servir `qc.compartments`)
+    for inc in incid:
+        if inc["abast"] in rangs and "rang_talls" not in inc["detall"]:
+            inc["detall"]["rang_talls"] = rangs[inc["abast"]]
+        if inc["tipus"] == "buits_material":
+            inc["detall"]["rang_talls"] = (inc["detall"]["tall"], inc["detall"]["tall"])
 
     # --- Capacitats -------------------------------------------------------------------------------
     capacitats = {
@@ -391,7 +406,7 @@ def _topography_ok(fv: FusedVolume, by_uid: Mapping[str, Any], p: Mapping[str, A
         return False
     for _, uid in fv.estacions:
         gruix = getattr(by_uid.get(uid), "gruix_tall_mm", None)
-        if gruix is None or gruix > p["gruix_max_topografia_mm"]:
+        if gruix is None or not np.isfinite(gruix) or gruix > p["gruix_max_topografia_mm"]:
             return False
     return True
 

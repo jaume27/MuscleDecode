@@ -69,3 +69,21 @@ def test_rejection_blocks_dependent_comparison():
     assert pair.key in review.blocking()
     review.apply(ReviewDecision(pair.key, "rebutjar"), "dr1")
     assert not review.blocking()
+
+
+def test_po12_report_preserves_limits_and_viewer_indices():
+    from muscledecode.processing.compartment_assessment import assess_po12
+    from muscledecode.processing.qc import QCCompartiments
+
+    qc = QCCompartiments([dict(tipus="pendent", abast="uid_ocult", abast_tipus="estacio",
+                               detall={"rang_talls": (3, 5)})], False,
+                         [dict(comprovacio="topografia", motiu="sense gruix")])
+    data = assess_po12(load_example("sis_regions"), qc)
+    review = CompartmentReview("sintetic_07", data)
+    finish(review)
+    report = build_compartment_report(review, data)
+    assert report.partial and "uid_ocult" not in report.html
+    assert "tall_area_maxima · tall 6" in report.text
+    assert "talls 4, 5, 6 · pendent · revisar · sense regla" in report.text
+    assert "topografia · sense gruix" in report.html
+    assert not report.current(review, replace(data, no_avaluat=()))

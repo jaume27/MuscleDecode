@@ -1,4 +1,4 @@
-"""Contracte provisional JR-11 entre QC i revisió. Cap identificador de fitxer."""
+"""Contracte JR-11 entre QC i revisió. Cap identificador de fitxer."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -25,7 +25,9 @@ class Incident:
 @dataclass(frozen=True)
 class Effect:
     incident: Incident
-    efecte: str                 # excloure, revisar o avisar
+    efecte: str
+    talls: tuple[int, ...] = ()
+    sense_regla: bool = False
 
 
 @dataclass(frozen=True)
@@ -57,3 +59,4 @@ class Assessment:
     result: CompartmentResult
     items: tuple[Item, ...]
     incidents: tuple[Incident, ...]
+    no_avaluat: tuple[str, ...] = ()
