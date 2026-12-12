@@ -14,6 +14,7 @@ from __future__ import annotations
 from functools import lru_cache
 
 from jinja2 import Environment, FunctionLoader, StrictUndefined
+from muscledecode.model.validate import load_schema
 
 from .contract import SECTIONS, Report
 from .templates_io import read_template
@@ -42,4 +43,5 @@ def render_report(report: Report, format: str = "text") -> bytes:  # noqa: A002 
         raise ValueError(f"format={format!r} no admès; provisionals: {FORMATS}")
     name = report.plantilla if format == "text" else HTML_TEMPLATE
     tpl = _env().get_template(name)
-    return tpl.render(informe=report.to_dict(), seccions=SECTIONS, titols=SECTION_TITLES).encode("utf-8")
+    return tpl.render(informe=report.to_dict(), seccions=SECTIONS, titols=SECTION_TITLES,
+                      provisional=load_schema().get("x-provisional", True)).encode("utf-8")
