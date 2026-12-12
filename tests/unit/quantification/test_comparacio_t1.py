@@ -38,6 +38,24 @@ def test_reproduccio_i_recompte():
     assert a["n"] == 32 and a["na"] == 0
 
 
+def test_dispersio_dins_de_cada_regio():
+    r = c._dispersio({"D": [-1, 0, 1], "E": [8, 8, 8], "parcial": [1, 9], "absent": []}, 3)
+    assert r == {"n_repetides": 2, "n_regions": 4, "sd_mitjana": .5, "sd_max": 1.0}
+    assert math.isnan(c._dispersio({"D": [1]}, 1)["sd_mitjana"])
+
+
+def test_llavors_repetides_no_son_repliques():
+    with pytest.raises(ValueError, match="diferents"):
+        c.errors({}, {}, [1, 1])
+
+
+def test_control_tots_els_musculs_a_zero():
+    cfg = dict(metode="gmm2", abast="conjunt", variancia_comuna=True, ancorar_greix=True)
+    r = c.errors(cfg, dict(sigma_soroll=.02), [3], sense_greix=True)
+    assert r["n"] == 16 and r["na"] == 0
+    assert r["mae"] == r["sans_max"] == 0.0
+
+
 def test_llavors_invalides():
     with pytest.raises(SystemExit) as exc:
         c.main(["--llavors", "0"])
