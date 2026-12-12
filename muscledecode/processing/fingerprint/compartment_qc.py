@@ -1,4 +1,4 @@
-"""JR-11. Adaptador de prova C2. Els productors de PO-12 han d'acordar aquests noms.
+"""JR-11. Base C2 per a incidències manuals. Per a PO-12 usa compartment_assessment.assess_po12.
 
 Un total que inclou un tall invalidat s'omet fins al recàlcul. No es calcula una
 mitjana a partir d'un resum antic. Les comparacions hereten les exclusions dels dos costats.
