@@ -1,0 +1,921 @@
+{
+  "comparacions": [
+    {
+      "compartiment": "anterior",
+      "detall": "La mesura no és avaluable al costat E.",
+      "estat": "no_avaluable",
+      "id_regio_d": "cuixa.compartiment_anterior.D",
+      "id_regio_e": "cuixa.compartiment_anterior.E",
+      "mesura": "greix_t1",
+      "metode": "diferencia_punts_percentuals",
+      "motiu": "SENSE_CONTORN",
+      "talls_valids": [],
+      "unitat": "pp",
+      "valor": null
+    },
+    {
+      "compartiment": "anterior",
+      "detall": "La mesura no és avaluable al costat E.",
+      "estat": "no_avaluable",
+      "id_regio_d": "cuixa.compartiment_anterior.D",
+      "id_regio_e": "cuixa.compartiment_anterior.E",
+      "mesura": "volum_interval",
+      "metode": "diferencia_relativa_mitjana",
+      "motiu": "SENSE_CONTORN",
+      "talls_valids": [],
+      "unitat": "%",
+      "valor": null
+    },
+    {
+      "compartiment": "medial",
+      "detall": "La mesura no és avaluable al costat E.",
+      "estat": "no_avaluable",
+      "id_regio_d": "cuixa.compartiment_medial.D",
+      "id_regio_e": "cuixa.compartiment_medial.E",
+      "mesura": "greix_t1",
+      "metode": "diferencia_punts_percentuals",
+      "motiu": "SENSE_CONTORN",
+      "talls_valids": [],
+      "unitat": "pp",
+      "valor": null
+    },
+    {
+      "compartiment": "medial",
+      "detall": "La mesura no és avaluable al costat E.",
+      "estat": "no_avaluable",
+      "id_regio_d": "cuixa.compartiment_medial.D",
+      "id_regio_e": "cuixa.compartiment_medial.E",
+      "mesura": "volum_interval",
+      "metode": "diferencia_relativa_mitjana",
+      "motiu": "SENSE_CONTORN",
+      "talls_valids": [],
+      "unitat": "%",
+      "valor": null
+    },
+    {
+      "compartiment": "posterior",
+      "estat": "pendent",
+      "id_regio_d": "cuixa.compartiment_posterior.D",
+      "id_regio_e": "cuixa.compartiment_posterior.E",
+      "mesura": "greix_t1",
+      "metode": "diferencia_punts_percentuals",
+      "motiu": "PENDENT",
+      "talls_valids": [],
+      "unitat": "pp",
+      "valor": null
+    },
+    {
+      "compartiment": "posterior",
+      "detall": "La mesura no és avaluable al costat E.",
+      "estat": "no_avaluable",
+      "id_regio_d": "cuixa.compartiment_posterior.D",
+      "id_regio_e": "cuixa.compartiment_posterior.E",
+      "mesura": "volum_interval",
+      "metode": "diferencia_relativa_mitjana",
+      "motiu": "SENSE_CONTORN",
+      "talls_valids": [],
+      "unitat": "%",
+      "valor": null
+    }
+  ],
+  "proveniencia": {
+    "avisos": [
+      "Exemple sintètic: valors inventats per provar el format, sense significat clínic."
+    ],
+    "font_volum": "n4_T1",
+    "hash_configuracio": "c4cbd52ebebc477e441deb17f637c9c9e59b2539c99fb1846fb4abcedfa4c76a",
+    "transformacions": [
+      "fusio_estacions",
+      "n4",
+      "seleccio_interval_3_8"
+    ],
+    "versions": {
+      "contracte_compartiments": "0.1.0",
+      "muscledecode": "0.1.0",
+      "segmentacio": "po5-sintetic"
+    }
+  },
+  "provisional": true,
+  "regions": [
+    {
+      "arees_per_tall": [
+        {
+          "motiu": null,
+          "tall": 3,
+          "valor": 3800.0
+        },
+        {
+          "motiu": null,
+          "tall": 4,
+          "valor": 4100.0
+        },
+        {
+          "motiu": null,
+          "tall": 5,
+          "valor": 4300.0
+        },
+        {
+          "motiu": null,
+          "tall": 6,
+          "valor": 4300.0
+        },
+        {
+          "motiu": null,
+          "tall": 7,
+          "valor": 4000.0
+        },
+        {
+          "motiu": null,
+          "tall": 8,
+          "valor": 3600.0
+        }
+      ],
+      "compartiment": "anterior",
+      "id_regio": "cuixa.compartiment_anterior.D",
+      "lateralitat": "D",
+      "mesures": {
+        "area_maxima": {
+          "estat": "avaluable",
+          "metode": "maxim_talls_valids",
+          "motiu": null,
+          "talls_valids": [
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "unitat": "mm2",
+          "valor": 4300.0
+        },
+        "area_mitjana": {
+          "estat": "avaluable",
+          "metode": "mitjana_talls_valids",
+          "motiu": null,
+          "talls_valids": [
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "unitat": "mm2",
+          "valor": 4016.6667
+        },
+        "greix_t1": {
+          "estat": "avaluable",
+          "metode": "gmm2",
+          "motiu": null,
+          "talls_valids": [
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "unitat": "%",
+          "valor": 12.5
+        },
+        "tall_area_maxima": {
+          "estat": "avaluable",
+          "metode": "primer_maxim",
+          "motiu": null,
+          "talls_valids": [
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "unitat": "tall",
+          "valor": 5
+        },
+        "volum_interval": {
+          "estat": "avaluable",
+          "metode": "suma_area_per_pas",
+          "motiu": null,
+          "talls_valids": [
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "unitat": "cm3",
+          "valor": 120.5
+        }
+      },
+      "talls_seleccionats": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "talls_valids": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "versio_contorns": 1
+    },
+    {
+      "arees_per_tall": [
+        {
+          "motiu": "SENSE_CONTORN",
+          "tall": 3,
+          "valor": null
+        },
+        {
+          "motiu": "SENSE_CONTORN",
+          "tall": 4,
+          "valor": null
+        },
+        {
+          "motiu": "SENSE_CONTORN",
+          "tall": 5,
+          "valor": null
+        },
+        {
+          "motiu": "SENSE_CONTORN",
+          "tall": 6,
+          "valor": null
+        },
+        {
+          "motiu": "SENSE_CONTORN",
+          "tall": 7,
+          "valor": null
+        },
+        {
+          "motiu": "SENSE_CONTORN",
+          "tall": 8,
+          "valor": null
+        }
+      ],
+      "compartiment": "anterior",
+      "id_regio": "cuixa.compartiment_anterior.E",
+      "lateralitat": "E",
+      "mesures": {
+        "area_maxima": {
+          "cobertura": {
+            "sense_contorn": [
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "detall": "Cap tall de l'interval té contorn d'aquest costat.",
+          "estat": "no_avaluable",
+          "metode": "maxim_talls_valids",
+          "motiu": "SENSE_CONTORN",
+          "talls_valids": [],
+          "unitat": "mm2",
+          "valor": null
+        },
+        "area_mitjana": {
+          "cobertura": {
+            "sense_contorn": [
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "detall": "Cap tall de l'interval té contorn d'aquest costat.",
+          "estat": "no_avaluable",
+          "metode": "mitjana_talls_valids",
+          "motiu": "SENSE_CONTORN",
+          "talls_valids": [],
+          "unitat": "mm2",
+          "valor": null
+        },
+        "greix_t1": {
+          "cobertura": {
+            "sense_contorn": [
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "detall": "Cap tall de l'interval té contorn d'aquest costat.",
+          "estat": "no_avaluable",
+          "metode": "gmm2",
+          "motiu": "SENSE_CONTORN",
+          "talls_valids": [],
+          "unitat": "%",
+          "valor": null
+        },
+        "tall_area_maxima": {
+          "cobertura": {
+            "sense_contorn": [
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "detall": "Cap tall de l'interval té contorn d'aquest costat.",
+          "estat": "no_avaluable",
+          "metode": "primer_maxim",
+          "motiu": "SENSE_CONTORN",
+          "talls_valids": [],
+          "unitat": "tall",
+          "valor": null
+        },
+        "volum_interval": {
+          "cobertura": {
+            "sense_contorn": [
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "detall": "Cap tall de l'interval té contorn d'aquest costat.",
+          "estat": "no_avaluable",
+          "metode": "suma_area_per_pas",
+          "motiu": "SENSE_CONTORN",
+          "talls_valids": [],
+          "unitat": "cm3",
+          "valor": null
+        }
+      },
+      "talls_seleccionats": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "talls_valids": [],
+      "versio_contorns": 1
+    },
+    {
+      "arees_per_tall": [
+        {
+          "motiu": null,
+          "tall": 3,
+          "valor": 2100.0
+        },
+        {
+          "motiu": null,
+          "tall": 4,
+          "valor": 2250.0
+        },
+        {
+          "motiu": null,
+          "tall": 5,
+          "valor": 2300.0
+        },
+        {
+          "motiu": null,
+          "tall": 6,
+          "valor": 2200.0
+        },
+        {
+          "motiu": null,
+          "tall": 7,
+          "valor": 2050.0
+        },
+        {
+          "motiu": null,
+          "tall": 8,
+          "valor": 1900.0
+        }
+      ],
+      "compartiment": "medial",
+      "id_regio": "cuixa.compartiment_medial.D",
+      "lateralitat": "D",
+      "mesures": {
+        "area_maxima": {
+          "estat": "avaluable",
+          "metode": "maxim_talls_valids",
+          "motiu": null,
+          "talls_valids": [
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "unitat": "mm2",
+          "valor": 2300.0
+        },
+        "area_mitjana": {
+          "estat": "avaluable",
+          "metode": "mitjana_talls_valids",
+          "motiu": null,
+          "talls_valids": [
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "unitat": "mm2",
+          "valor": 2133.3333
+        },
+        "greix_t1": {
+          "estat": "avaluable",
+          "metode": "gmm2",
+          "motiu": null,
+          "talls_valids": [
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "unitat": "%",
+          "valor": 18.0
+        },
+        "tall_area_maxima": {
+          "estat": "avaluable",
+          "metode": "primer_maxim",
+          "motiu": null,
+          "talls_valids": [
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "unitat": "tall",
+          "valor": 5
+        },
+        "volum_interval": {
+          "estat": "avaluable",
+          "metode": "suma_area_per_pas",
+          "motiu": null,
+          "talls_valids": [
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "unitat": "cm3",
+          "valor": 64.0
+        }
+      },
+      "talls_seleccionats": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "talls_valids": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "versio_contorns": 1
+    },
+    {
+      "arees_per_tall": [
+        {
+          "motiu": "SENSE_CONTORN",
+          "tall": 3,
+          "valor": null
+        },
+        {
+          "motiu": "SENSE_CONTORN",
+          "tall": 4,
+          "valor": null
+        },
+        {
+          "motiu": "SENSE_CONTORN",
+          "tall": 5,
+          "valor": null
+        },
+        {
+          "motiu": "SENSE_CONTORN",
+          "tall": 6,
+          "valor": null
+        },
+        {
+          "motiu": "SENSE_CONTORN",
+          "tall": 7,
+          "valor": null
+        },
+        {
+          "motiu": "SENSE_CONTORN",
+          "tall": 8,
+          "valor": null
+        }
+      ],
+      "compartiment": "medial",
+      "id_regio": "cuixa.compartiment_medial.E",
+      "lateralitat": "E",
+      "mesures": {
+        "area_maxima": {
+          "cobertura": {
+            "sense_contorn": [
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "detall": "Cap tall de l'interval té contorn d'aquest costat.",
+          "estat": "no_avaluable",
+          "metode": "maxim_talls_valids",
+          "motiu": "SENSE_CONTORN",
+          "talls_valids": [],
+          "unitat": "mm2",
+          "valor": null
+        },
+        "area_mitjana": {
+          "cobertura": {
+            "sense_contorn": [
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "detall": "Cap tall de l'interval té contorn d'aquest costat.",
+          "estat": "no_avaluable",
+          "metode": "mitjana_talls_valids",
+          "motiu": "SENSE_CONTORN",
+          "talls_valids": [],
+          "unitat": "mm2",
+          "valor": null
+        },
+        "greix_t1": {
+          "cobertura": {
+            "sense_contorn": [
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "detall": "Cap tall de l'interval té contorn d'aquest costat.",
+          "estat": "no_avaluable",
+          "metode": "gmm2",
+          "motiu": "SENSE_CONTORN",
+          "talls_valids": [],
+          "unitat": "%",
+          "valor": null
+        },
+        "tall_area_maxima": {
+          "cobertura": {
+            "sense_contorn": [
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "detall": "Cap tall de l'interval té contorn d'aquest costat.",
+          "estat": "no_avaluable",
+          "metode": "primer_maxim",
+          "motiu": "SENSE_CONTORN",
+          "talls_valids": [],
+          "unitat": "tall",
+          "valor": null
+        },
+        "volum_interval": {
+          "cobertura": {
+            "sense_contorn": [
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "detall": "Cap tall de l'interval té contorn d'aquest costat.",
+          "estat": "no_avaluable",
+          "metode": "suma_area_per_pas",
+          "motiu": "SENSE_CONTORN",
+          "talls_valids": [],
+          "unitat": "cm3",
+          "valor": null
+        }
+      },
+      "talls_seleccionats": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "talls_valids": [],
+      "versio_contorns": 1
+    },
+    {
+      "arees_per_tall": [
+        {
+          "motiu": null,
+          "tall": 3,
+          "valor": 2900.0
+        },
+        {
+          "motiu": null,
+          "tall": 4,
+          "valor": 3050.0
+        },
+        {
+          "motiu": null,
+          "tall": 5,
+          "valor": 3100.0
+        },
+        {
+          "motiu": null,
+          "tall": 6,
+          "valor": 3000.0
+        },
+        {
+          "motiu": null,
+          "tall": 7,
+          "valor": 2800.0
+        },
+        {
+          "motiu": null,
+          "tall": 8,
+          "valor": 2600.0
+        }
+      ],
+      "compartiment": "posterior",
+      "id_regio": "cuixa.compartiment_posterior.D",
+      "lateralitat": "D",
+      "mesures": {
+        "area_maxima": {
+          "estat": "avaluable",
+          "metode": "maxim_talls_valids",
+          "motiu": null,
+          "talls_valids": [
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "unitat": "mm2",
+          "valor": 3100.0
+        },
+        "area_mitjana": {
+          "estat": "avaluable",
+          "metode": "mitjana_talls_valids",
+          "motiu": null,
+          "talls_valids": [
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "unitat": "mm2",
+          "valor": 2908.3333
+        },
+        "greix_t1": {
+          "estat": "pendent",
+          "metode": "gmm2",
+          "motiu": "PENDENT",
+          "talls_valids": [],
+          "unitat": "%",
+          "valor": null
+        },
+        "tall_area_maxima": {
+          "estat": "avaluable",
+          "metode": "primer_maxim",
+          "motiu": null,
+          "talls_valids": [
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "unitat": "tall",
+          "valor": 5
+        },
+        "volum_interval": {
+          "estat": "avaluable",
+          "metode": "suma_area_per_pas",
+          "motiu": null,
+          "talls_valids": [
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "unitat": "cm3",
+          "valor": 87.25
+        }
+      },
+      "talls_seleccionats": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "talls_valids": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "versio_contorns": 1
+    },
+    {
+      "arees_per_tall": [
+        {
+          "motiu": "SENSE_CONTORN",
+          "tall": 3,
+          "valor": null
+        },
+        {
+          "motiu": "SENSE_CONTORN",
+          "tall": 4,
+          "valor": null
+        },
+        {
+          "motiu": "SENSE_CONTORN",
+          "tall": 5,
+          "valor": null
+        },
+        {
+          "motiu": "SENSE_CONTORN",
+          "tall": 6,
+          "valor": null
+        },
+        {
+          "motiu": "SENSE_CONTORN",
+          "tall": 7,
+          "valor": null
+        },
+        {
+          "motiu": "SENSE_CONTORN",
+          "tall": 8,
+          "valor": null
+        }
+      ],
+      "compartiment": "posterior",
+      "id_regio": "cuixa.compartiment_posterior.E",
+      "lateralitat": "E",
+      "mesures": {
+        "area_maxima": {
+          "cobertura": {
+            "sense_contorn": [
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "detall": "Cap tall de l'interval té contorn d'aquest costat.",
+          "estat": "no_avaluable",
+          "metode": "maxim_talls_valids",
+          "motiu": "SENSE_CONTORN",
+          "talls_valids": [],
+          "unitat": "mm2",
+          "valor": null
+        },
+        "area_mitjana": {
+          "cobertura": {
+            "sense_contorn": [
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "detall": "Cap tall de l'interval té contorn d'aquest costat.",
+          "estat": "no_avaluable",
+          "metode": "mitjana_talls_valids",
+          "motiu": "SENSE_CONTORN",
+          "talls_valids": [],
+          "unitat": "mm2",
+          "valor": null
+        },
+        "greix_t1": {
+          "cobertura": {
+            "sense_contorn": [
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "detall": "Cap tall de l'interval té contorn d'aquest costat.",
+          "estat": "no_avaluable",
+          "metode": "gmm2",
+          "motiu": "SENSE_CONTORN",
+          "talls_valids": [],
+          "unitat": "%",
+          "valor": null
+        },
+        "tall_area_maxima": {
+          "cobertura": {
+            "sense_contorn": [
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "detall": "Cap tall de l'interval té contorn d'aquest costat.",
+          "estat": "no_avaluable",
+          "metode": "primer_maxim",
+          "motiu": "SENSE_CONTORN",
+          "talls_valids": [],
+          "unitat": "tall",
+          "valor": null
+        },
+        "volum_interval": {
+          "cobertura": {
+            "sense_contorn": [
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "detall": "Cap tall de l'interval té contorn d'aquest costat.",
+          "estat": "no_avaluable",
+          "metode": "suma_area_per_pas",
+          "motiu": "SENSE_CONTORN",
+          "talls_valids": [],
+          "unitat": "cm3",
+          "valor": null
+        }
+      },
+      "talls_seleccionats": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "talls_valids": [],
+      "versio_contorns": 1
+    }
+  ],
+  "tipus": "resultat_compartiments",
+  "versio_esquema": "0.1.0"
+}

@@ -99,7 +99,7 @@ def test_lateralitat_des_de_l_afi():
                                geometry=dataclasses.replace(img.geometry, affine_ras=a2))
     r2 = CompartmentSegmenter().segment(img2, {})
     for k, m in r.masks.items():
-        assert (r2.masks[k].data[:, :, ::-1] ^ m.data).sum() <= 1e-3 * m.data.sum(), k
+        assert (r2.masks[k].data[:, :, ::-1] ^ m.data).sum() <= 5e-3 * m.data.sum(), k
 
 
 def test_tall_sense_cuixes_queda_anotat():

@@ -129,4 +129,4 @@ class ExpertImportSegmenter:
                 origen[nom] = "automatica"
 
         return SegmentationResult(masks=masks, referencies=referencies, landmarks=Landmarks(),
-                                  origen_referencies=origen)
+                                  origen_referencies=origen, geometry=vol.geometry)
