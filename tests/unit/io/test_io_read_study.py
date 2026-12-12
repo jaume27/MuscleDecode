@@ -71,6 +71,28 @@ def test_series_info_and_study_fields(tmp_path):
     assert float(np.asarray(v.data).max()) == pytest.approx(2 * float(_phantom()[0][:6].max()))
 
 
+def test_thickness_is_never_copied_from_spacing(tmp_path):
+    # C8 (docs/provisionals_i_compatibilitat.md): gruix ← SliceThickness, separació ← posicions
+    write_series(tmp_path / "fi", _station(0, 4, slice_thickness=5.0), seed=1)
+    write_series(tmp_path / "sense" / "s", _station(0, 4, extra={}), seed=2)
+    a = next(iter(_read(tmp_path / "fi").volumes.values())).series
+    assert a.gruix_tall_mm == 5.0 and a.separacio_talls_mm == pytest.approx(SZ)
+    import pydicom
+    for p in (tmp_path / "sense" / "s").iterdir():
+        ds = pydicom.dcmread(p)
+        del ds.SliceThickness
+        ds.save_as(p, enforce_file_format=True)
+    res = _read(tmp_path / "sense")
+    b = next(iter(res.volumes.values())).series
+    assert b.gruix_tall_mm is None and b.separacio_talls_mm == pytest.approx(SZ)
+    assert [i.codi for i in res.incidencies] == ["GRUIX_ABSENT"]
+    run_qc = pytest.importorskip("muscledecode.processing.qc").run_qc
+    fuse = pytest.importorskip("muscledecode.processing.preproc").fuse_stations
+    vols = res.volumes
+    qc = run_qc(res.study.series, vols, fuse(list(vols.values()), weighted=True))
+    assert qc.capacitats["topografia"] is False          # gruix desconegut → no s'afirma topografia
+
+
 def test_two_stations_order_and_fusion_by_r2(tmp_path):
     fuse_stations = pytest.importorskip("muscledecode.processing.preproc").fuse_stations
     write_series(tmp_path / "peu_primer", _station(6, 6), seed=1)      # inferior, a una carpeta «abans»

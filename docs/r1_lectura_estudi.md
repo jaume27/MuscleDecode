@@ -49,7 +49,8 @@ carpeta DICOM (només lectura)
 | 12 | **Seqüència** | Regles de [PS 2.1], en aquest ordre: DTI (b > 0) → Dixon (`ImageType` amb `W`, `F`, `IP`, `OP` o `FF`) → STIR (TI > 0 i IR) → mapa T2 (SE amb més d'un TE) → T1-TSE (TR < 800 ms, TE < 30 ms, sense inversió i SE si `ScanningSequence` hi és). Si cap regla decideix: `DESCONEGUDA`. |
 | 13 | **Ordre i pseudònims** | Per seqüència i, dins de cada seqüència, de pelvis a peu (centre S). Les sèries reben `serie_01`, `serie_02`…: el `SeriesInstanceUID` real no surt mai d'`io`. |
 | 14 | **z reiniciada i sèries repetides** | Per a cada parell de volums de la mateixa seqüència i orientació, si els rangs de z se solapen més d'un **70 %** (criteri del visor) i el **perfil d'àrea del cos** (Otsu, mm² per tall) és semblant, es tracta d'una **sèrie repetida**. Es llista a `series_repetides`, amb incidència `SERIE_REPETIDA`, i no se'n tria cap. Si el perfil és diferent, és una **z reiniciada**: tots dos volums porten `z_reinicia=True` i R2 en refusa la fusió. |
-| 15 | **Study** | `id_pseudonim` del `StudyRef`. `edat_anys` surt de `PatientAge` (`nnnY/M/W/D`) si és coherent entre fitxers. |
+| 15 | **Gruix i separació** | `gruix_tall_mm` surt de `SliceThickness` i `separacio_talls_mm` de la distància entre posicions. **Mai es copia l'un a l'altre** (C8 de `docs/provisionals_i_compatibilitat.md`). Sense `SliceThickness`, el gruix queda `None` amb la incidència `GRUIX_ABSENT`, i el QC de R2 no afirma la topografia. |
+| 16 | **Study** | `id_pseudonim` del `StudyRef`. `edat_anys` surt de `PatientAge` (`nnnY/M/W/D`) si és coherent entre fitxers. |
 
 ### Test de no escriptura
 
@@ -85,7 +86,7 @@ tests/unit/io/
   dicom_factory.py                   DICOM sintètics (Explicit LE, RLE i JPEG Lossless SV1 amb un codificador propi)
   test_io_reader_anonymity.py   16 tests
   test_io_sequence_orientation.py 46 tests
-  test_io_read_study.py         21 tests
+  test_io_read_study.py         22 tests
 tests/security/
   test_no_disk_writes.py         9 tests
 ```
@@ -96,7 +97,7 @@ tests/security/
 |---|---|---|
 | Estudi (`StudyReadError`) | `CARPETA_INEXISTENT`, `SENSE_DICOM`, `SENSE_SERIES`, `ORIENTACIO` | No s'obre l'estudi |
 | Volum (`ReadIncidence`, descartat) | `COLOR_NO_SUPORTAT`, `MULTIFRAME_NO_SUPORTAT`, `SENSE_PIXELS`, `FITXER_CORRUPTE`, `DESCODIFICADOR_ABSENT`, `RESCALE_INVALID`, `GEOMETRIA_ABSENT`, `GEOMETRIA_INVALIDA`, `GEOMETRIA_INCONSISTENT`, `TALLS_DUPLICATS`, `ESPAIAT_IRREGULAR` | El volum no es retorna; la resta continua |
-| Volum (`ReadIncidence`, avís) | `Z_REINICIA`, `SERIE_REPETIDA`, `Z_SOLAPAMENT_INDETERMINAT`, `RESCALE_VARIABLE`, `GRUIX_ABSENT` | El volum es retorna amb l'avís |
+| Volum (`ReadIncidence`, avís) | `Z_REINICIA`, `SERIE_REPETIDA`, `Z_SOLAPAMENT_INDETERMINAT`, `RESCALE_VARIABLE`, `GRUIX_ABSENT` (gruix `None`) | El volum es retorna amb l'avís |
 | Estudi (avís) | `EDAT_INCOHERENT` | `edat_anys = None` |
 
 Les incidències no porten mai rutes, noms de carpeta ni valors de capçalera: només el codi, el pseudònim i un recompte.
@@ -171,12 +172,14 @@ python -m pytest tests/security -q      # només el test de no escriptura
 
 | Què no s'ha implementat | Per què | Què cal | Alternativa provisional |
 |---|---|---|---|
-| Encadenament de blocs amb z reiniciada (col6, sma) | La lògica és a `visor_casos.py`, fora del repositori, i cap etiqueta dona la distància entre blocs | El codi del visor o el criteri exacte; decidir com es representa la geometria encadenada | Es marca `z_reinicia` i R2 no fusiona |
+| Encadenament de blocs amb z reiniciada (col6, sma), P12 | La lògica és a `visor_casos.py`, fora del repositori, i cap etiqueta dona la distància entre blocs | El codi del visor o el criteri exacte; decidir com es representa la geometria encadenada | Es marca `z_reinicia` i R2 no fusiona |
 | Quina sèrie repetida es fa servir (tk2) | Criteri no definit | Decisió de l'equip o del mentor | `series_repetides` + incidència |
 | Coherència anatòmica afí ↔ PatientPosition | Cap font defineix la comprovació | Regla acordada | Només codi vàlid i constant |
 | Classificador de contrast de reserva | Necessita segmentació (R2) | Màscara de greix subcutani i múscul | `DESCONEGUDA` |
 | Escala privada dels mapes FF | No se sap quina etiqueta és | Confirmar-la amb capçaleres reals (a l'hospital) | No es llegeix |
 | Regió anatòmica per bloc (`estacio_estimada`) | Cap mètode definit | Criteri | `None` |
 | dcm2niix | Escriu fitxers | Autorització d'un espai temporal (⚠ PENDENT) | pydicom en memòria |
+| `gruix_tall_mm` desconegut | `SeriesInfo.gruix_tall_mm` és `float` a 8.2, però un gruix absent no es pot inventar (C8) | R4: `Optional[float]` al contracte | `None` + `GRUIX_ABSENT`; el QC ja ho tracta com a desconegut |
+| Hook de pre-commit (A4) que bloquegi `.dcm`, `.nii*` i fitxers grans | Fora de l'abast d'aquesta branca (lectura + test de no escriptura) | Una branca `r1/…` pròpia | El `.gitignore` ja els exclou |
 | Tipus de `model` i `pyproject.toml` | `r4/model-types` no és a `main` | Que R4 els publiqui (amb les dependències `pydicom`, `pylibjpeg`, `pylibjpeg-libjpeg`) | Còpia provisional de R3 + `Study` local a `io/_model.py` |
 | GitHub Action amb `pytest` (regla 5) | Ningú l'ha creada encara, i `.github/` no és de cap rol | Acord de l'equip | Els tests es passen en local |

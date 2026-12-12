@@ -288,7 +288,10 @@ def read_study_detailed(ref: StudyRef) -> StudyReadResult:
             n_talls=int(b.data.shape[0]),
             camp_T=_float(h, "MagneticFieldStrength"),
             fabricant=(str(h["Manufacturer"]) if h.get("Manufacturer") else None),
-            gruix_tall_mm=_float(h, "SliceThickness") or b.step_mm,
+            # C8: el gruix surt de SliceThickness i la separació de les posicions; mai es copia
+            # l'un a l'altre. Sense SliceThickness queda None: el QC de R2 ho tracta com a
+            # desconegut (topografia=False), que és el comportament segur.
+            gruix_tall_mm=_float(h, "SliceThickness"),
             separacio_talls_mm=b.step_mm,
             rescale=b.rescale,
             z_reinicia=i in restart,
@@ -303,7 +306,7 @@ def read_study_detailed(ref: StudyRef) -> StudyReadResult:
             incidencies.append(ReadIncidence("RESCALE_VARIABLE", uid,
                                              "RescaleSlope/Intercept diferents entre talls (aplicats tall a tall)"))
         if b.gruix_absent:
-            incidencies.append(ReadIncidence("GRUIX_ABSENT", uid, "sense SliceThickness: es fa servir la separació"))
+            incidencies.append(ReadIncidence("GRUIX_ABSENT", uid, "sense SliceThickness: gruix desconegut (None)"))
         if i in restart:
             incidencies.append(ReadIncidence("Z_REINICIA", uid,
                                              "z solapada amb un altre bloc de la mateixa seqüència i anatomia diferent"))
