@@ -58,3 +58,31 @@ Abans d'escriure la segmentació automàtica de la cuixa (PO-5) cal saber quines
 - TotalSegmentator MRI: [arXiv 2405.19492](https://arxiv.org/abs/2405.19492) · [CHANGELOG (API amb Nifti1Image)](https://www.github.com/wasserth/TotalSegmentator/blob/master/CHANGELOG.md) · [documentació (tasques, llicències, pesos offline)](https://docsearch.algolia.com/mcp/docs/repo/wasserth/totalsegmentator)
 - MuscleMap: [web del projecte](https://musclemap.github.io/MuscleMap) · [segmentació i models regionals](https://musclemap.github.io/MuscleMap/muscle-segmentation) · [etiquetes](https://musclemap.github.io/MuscleMap/muscle-anatomy) · [article a PMC](https://pmc.ncbi.nlm.nih.gov/articles/PMC11595196) · [extensió de Slicer (MIT, local, temps en CPU)](https://discourse.slicer.org/t/new-extension-musclemap-automated-whole-body-muscle-segmentation/47364)
 - Dafne: [arXiv 2302.06352](https://arxiv.org/abs/2302.06352) · [PyPI](https://pypi.org/project/dafne/1.8a4) · [tesi PoliTo (comparació amb xarxes locals)](https://webthesis.biblio.polito.it/34933/1/tesi.pdf)
+
+## 6. PO-14 · Via per múscul individual (`r2/po14-via-muscular`)
+
+**Estat:** Q3 i Q4 continuen obertes i no hi ha cap pes aprovat, de manera que **no s'ha integrat cap model**. La via muscular de la primera versió continua sent la **importació experta** (`ExpertImportSegmenter`, ruta A amb contorns), i la ruta C (graus) per a la resta.
+
+Preparat perquè integrar un model autoritzat sigui injectar-hi la inferència:
+
+| Peça | Què fa |
+|---|---|
+| `LabelMapSegmenter(inferencia, taula_etiquetes, metadades)` | Crida una funció d'inferència **local** (`data_zyx, geometry → mapa d'etiquetes`) i en fa `MuscleMask` amb `font="preentrenat"`, `revisio_requerida=True` i `confianca=None` |
+| Metadades obligatòries | `nom`, `versio`, `llicencia` i `hash_pesos`. Es desen a `SegmentationResult.traca` |
+| Taula d'etiquetes | Només músculs de `model/labels.py`. **Rebutja `compartiment_*`**: no es dedueixen músculs individuals dels sectors |
+| Lateralitat | Per a cada parell D/E, la D ha de quedar a x RAS més gran. Si no, `LATERALITAT_INCONSISTENT` (model en convenció radiològica o taula girada) |
+| `compara_mascares(predites, referencia)` | Dice, HD95 en mm (amb l'espaiat real), desplaçament del centre i intercanvis de lateralitat, contra contorns experts |
+
+**Proves** (`tests/unit/segmentation/test_via_muscular_po14.py`, 10 tests):
+- inferència amb un model fals amb la xarxa bloquejada (`socket` prohibit);
+- taula girada detectada per l'afí;
+- contracte de metadades i etiquetes;
+- sortida mal formada;
+- comparació amb desplaçament i intercanvi;
+- la importació experta rebutja les màscares de compartiments (`FONT_NO_EXPERTA`).
+
+**Quan hi hagi un model autoritzat** (llista de la secció 5):
+1. Escriure la funció d'inferència local i la taula d'etiquetes, revisada amb Jordi.
+2. Executar-la sota les proves de `tests/security`, sense xarxa ni escriptures.
+3. Mesurar memòria i temps amb una sèrie sintètica de mida real.
+4. Comparar amb contorns experts autoritzats dins l'entorn amb `compara_mascares`.
