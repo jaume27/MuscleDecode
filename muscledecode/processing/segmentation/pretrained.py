@@ -72,7 +72,11 @@ class LabelMapSegmenter:
         data = np.asarray(vol.data)
         if data.ndim != 3:
             raise SegmentationError("VOLUM_INVALID", f"s'espera (z, y, x), no {data.shape}")
-        lab = np.asarray(self.inferencia(data, vol.geometry))
+        progres = context.get("progres")
+        if progres is not None and getattr(self.inferencia, "accepta_progres", False):
+            lab = np.asarray(self.inferencia(data, vol.geometry, progres=progres))
+        else:
+            lab = np.asarray(self.inferencia(data, vol.geometry))
         if lab.shape != data.shape or not np.issubdtype(lab.dtype, np.integer):
             raise SegmentationError("SORTIDA_MODEL", f"cal un mapa d'etiquetes enter {data.shape}, no {lab.shape} {lab.dtype}")
         presents = set(np.unique(lab).tolist())

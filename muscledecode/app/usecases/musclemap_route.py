@@ -10,8 +10,15 @@ Configuració (secció ``musclemap`` de ``config/default.yaml``, claus = ``DEFAU
 
 - ``model``: ruta local al ``.pth`` (el ``.json`` al costat). ``null`` → MuscleMap desactivat.
 - ``sha256``: hash autoritzat dels pesos. Obligatori quan hi ha model.
-- ``dispositiu``: ``cpu`` (resposta de treball a Q3), ``cuda`` o ``mps``.
-- ``solapament``: solapament de la inferència tall a tall, com ``mm_segment -s`` (0,9).
+- ``dispositiu``: ``auto`` (per defecte: GPU CUDA o Apple MPS si n'hi ha; si no, la CPU de la resposta de
+  treball a Q3), ``cpu``, ``cuda`` o ``mps``.
+- ``solapament``: solapament de la finestra lliscant a cada tall, com ``mm_segment -s``. PROPOSTA 0,5 (el
+  valor habitual de nnU-Net). MuscleMap fa servir 0,9 per defecte: amb talls de 448 × 448 són unes 25
+  passades de la xarxa per tall en lloc de 4, i a la CPU una cuixa sencera passa de minuts a més d'una hora.
+  L'efecte sobre la qualitat s'ha de mesurar amb contorns experts (EQ-10).
+- ``talls_per_bloc``: talls que s'infereixen alhora (8). Limita la memòria i dona el progrés per talls.
+- ``volum_min_mm3``: volum mínim perquè una màscara compti com a múscul (PROPOSTA: 1000 mm³). Les
+  més petites es descarten i el detall del pas en diu quantes.
 
 Mai es descarrega res. ``estat_musclemap`` diu si es pot fer servir sense carregar els pesos (per
 habilitar el botó). El segmentador es carrega una vegada i es reutilitza mentre la configuració no canviï.
@@ -29,10 +36,14 @@ from muscledecode.app.config import Config, ConfigError
 DEFAULTS_MUSCLEMAP: dict[str, Any] = {
     "model": None,
     "sha256": None,
-    "dispositiu": "cpu",
-    "solapament": 0.9,
+    "dispositiu": "auto",       # auto: GPU (cuda o mps) si n'hi ha; si no, CPU
+    "solapament": 0.5,          # PROPOSTA: com nnU-Net; MuscleMap fa servir 0,9 (unes 6 vegades més lent)
+    "talls_per_bloc": 8,        # talls per bloc d'inferència: menys memòria i progrés per talls
+    "volum_min_mm3": 1000.0,    # PROPOSTA: una màscara més petita (< 1 cm³) no compta com a múscul
 }
-DISPOSITIUS = ("cpu", "cuda", "mps")
+# PROPOSTA: per sota d'aquests músculs trobats, s'avisa que potser la imatge no és una cuixa en T1
+MUSCULS_AVIS = 6
+DISPOSITIUS = ("auto", "cpu", "cuda", "mps")
 
 _cache: dict[tuple, Any] = {}
 _lock = threading.Lock()
@@ -63,6 +74,11 @@ def parametres_musclemap(config: Config) -> Optional[dict[str, Any]]:
     if isinstance(p["solapament"], bool) or not isinstance(p["solapament"], (int, float)) \
             or not 0.0 <= float(p["solapament"]) < 1.0:
         raise ConfigError("musclemap.solapament ha de ser un nombre a [0, 1)")
+    if isinstance(p["talls_per_bloc"], bool) or not isinstance(p["talls_per_bloc"], int) or p["talls_per_bloc"] < 1:
+        raise ConfigError("musclemap.talls_per_bloc ha de ser un enter ≥ 1")
+    if isinstance(p["volum_min_mm3"], bool) or not isinstance(p["volum_min_mm3"], (int, float)) \
+            or float(p["volum_min_mm3"]) < 0:
+        raise ConfigError("musclemap.volum_min_mm3 ha de ser un nombre ≥ 0")
     p["model"] = str(Path(p["model"]).expanduser())
     return p
 
@@ -85,6 +101,20 @@ def estat_musclemap(config: Config) -> EstatMuscleMap:
     return EstatMuscleMap(True, True, f"MuscleMap · {pth.name} · {p['dispositiu']}")
 
 
+def resol_dispositiu(dispositiu: str) -> str:
+    """``auto`` → ``cuda`` o ``mps`` si torch hi té accés; si no, ``cpu``. La resta es retorna igual."""
+    if dispositiu != "auto":
+        return dispositiu
+    try:
+        import torch
+    except ImportError:
+        return "cpu"
+    if torch.cuda.is_available():
+        return "cuda"
+    mps = getattr(torch.backends, "mps", None)
+    return "mps" if mps is not None and mps.is_available() else "cpu"
+
+
 def segmentador_musclemap(config: Config):
     """``LabelMapSegmenter`` de MuscleMap per a la cuixa. Es carrega una vegada per configuració."""
     from muscledecode.processing.segmentation import SegmentationError, crea_segmentador_musclemap
@@ -95,12 +125,14 @@ def segmentador_musclemap(config: Config):
         raise SegmentationError("CONFIG_MODEL", str(exc)) from exc
     if p is None:
         raise SegmentationError("MODEL_NO_DISPONIBLE", "MuscleMap no està configurat")
-    clau = (p["model"], p["sha256"].lower().removeprefix("sha256:"), p["dispositiu"], float(p["solapament"]))
+    clau = (p["model"], p["sha256"].lower().removeprefix("sha256:"), resol_dispositiu(p["dispositiu"]),
+            float(p["solapament"]), int(p["talls_per_bloc"]))
     with _lock:
         seg = _cache.get(clau)
         if seg is None:
             seg = crea_segmentador_musclemap(p["model"], estacions=("cuixa",), hash_esperat=clau[1],
-                                             dispositiu=p["dispositiu"], solapament=clau[3])
+                                             dispositiu=clau[2], solapament=clau[3],
+                                             talls_per_bloc=clau[4])
             _cache.clear()          # només un model a memòria
             _cache[clau] = seg
     return seg

@@ -10,9 +10,10 @@ perquè llegeixen i escriuen NIfTI al disc. Reprodueix en memòria la mateixa ca
    ``CropForeground(margin=20)`` → ``SpatialPad((256, 256, 1), method="end")``.
 2. ``monai.networks.nets.UNet`` amb els arguments del JSON del model; ``SliceInferer`` 2D
    (``mode="gaussian"``, solapament 0,9 per defecte, com ``-s 90``).
-3. Inversa de les transformacions sobre els logits (interpolació lineal), ``argmax``, índex de classe →
-   valor d'etiqueta (k-è valor ordenat del JSON, com ``RemapLabels``) i component connex més gran per
-   etiqueta (connectivitat 1, com ``connected_chunks``).
+3. ``argmax`` per blocs de talls i inversa de les transformacions sobre el mapa d'etiquetes (veí més
+   proper; MuscleMap inverteix els logits amb interpolació lineal, però guardar-los de tot el volum costa
+   diversos GB), índex de classe → valor d'etiqueta (k-è valor ordenat del JSON, com ``RemapLabels``) i
+   component connex més gran per etiqueta (connectivitat 1, com ``connected_chunks``).
 
 Fitxers: ``<model>.pth`` i ``<model>.json`` al mateix directori, com espera ``mm_segment -m``. El hash
 SHA-256 dels pesos es calcula en carregar-los i va a la traça; si se'n dona un d'esperat, ha de
@@ -33,7 +34,7 @@ import hashlib
 import json
 import re
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Optional
+from typing import Any, Callable, Iterable, Mapping, Optional
 
 import numpy as np
 from scipy import ndimage
@@ -163,11 +164,13 @@ def _importa_torch_monai():
         from monai.networks.layers import Norm
         from monai.networks.nets import UNet
         from monai.transforms import Compose, CropForeground, NormalizeIntensity, Orientation, Spacing, SpatialPad
+        from monai.transforms.utils import convert_applied_interp_mode
     except ImportError as exc:
         raise SegmentationError("DEPENDENCIA_ABSENT", f"cal torch i monai per a MuscleMap: {exc}") from exc
     return dict(torch=torch, MetaTensor=MetaTensor, SliceInferer=SliceInferer, Norm=Norm, UNet=UNet,
                 Compose=Compose, CropForeground=CropForeground, NormalizeIntensity=NormalizeIntensity,
-                Orientation=Orientation, Spacing=Spacing, SpatialPad=SpatialPad)
+                Orientation=Orientation, Spacing=Spacing, SpatialPad=SpatialPad,
+                convert_applied_interp_mode=convert_applied_interp_mode)
 
 
 def component_mes_gran_per_etiqueta(lab: np.ndarray) -> np.ndarray:
@@ -187,11 +190,14 @@ class MuscleMapInferencia:
     """Funció d'inferència local per a ``LabelMapSegmenter``. Tot en memòria i a la CPU per defecte."""
 
     def __init__(self, model_pth: str | Path, cfg: Mapping[str, Any], *, dispositiu: str = "cpu",
-                 solapament: float = SOLAPAMENT_PER_DEFECTE, _xarxa: Any = None):
+                 solapament: float = SOLAPAMENT_PER_DEFECTE, talls_per_bloc: int = 8, _xarxa: Any = None):
         self.m = _importa_torch_monai()
         torch, mc, par = self.m["torch"], cfg["model"], cfg["parameters"]
         if not 0.0 <= float(solapament) < 1.0:
             raise SegmentationError("CONFIG_MODEL", f"solapament fora de [0, 1): {solapament}")
+        if isinstance(talls_per_bloc, bool) or int(talls_per_bloc) < 1:
+            raise SegmentationError("CONFIG_MODEL", f"talls_per_bloc ha de ser ≥ 1: {talls_per_bloc}")
+        self.talls_per_bloc = int(talls_per_bloc)
         if _xarxa is None:  # _xarxa: només per a proves amb una xarxa petita sense pesos reals
             _xarxa = self.m["UNet"](
                 spatial_dims=int(mc["spatial_dims"]), in_channels=int(mc["in_channels"]),
@@ -216,27 +222,50 @@ class MuscleMapInferencia:
                                          sw_batch_size=int(par["spatial_window_batch_size"]),
                                          spatial_dim=2, mode="gaussian", overlap=float(solapament))
 
-    def __call__(self, data_zyx: np.ndarray, geometry: Any) -> np.ndarray:
+    accepta_progres = True  # LabelMapSegmenter li passa ``progres`` del context
+
+    def __call__(self, data_zyx: np.ndarray, geometry: Any,
+                 progres: Optional[Callable[[int, int], None]] = None) -> np.ndarray:
+        """Mapa d'etiquetes (z, y, x). ``progres(fets, total)`` es crida després de cada bloc de talls.
+
+        La xarxa és 2D i ``SliceInferer`` tracta cada tall per separat, de manera que s'infereix per blocs
+        de ``talls_per_bloc`` talls i es fa l'``argmax`` a cada bloc. Així no cal guardar mai els logits de
+        tot el volum (114 canals en float32: diversos GB en una cuixa real). La inversa es fa sobre el mapa
+        d'etiquetes amb interpolació al veí més proper, com ``Invertd(nearest_interp=True)`` de MONAI.
+        MuscleMap inverteix els logits amb interpolació lineal i després fa l'argmax: la diferència
+        només afecta vòxels de vora quan cal remostrejar (``pix_dim`` diferent de l'espaiat de la imatge).
+        """
         torch, MetaTensor = self.m["torch"], self.m["MetaTensor"]
         d = np.nan_to_num(np.asarray(data_zyx, dtype=np.float32), nan=0.0)
         # (z, y, x) → canal × (x, y, z): l'afí RAS del projecte ja s'aplica a [x, y, z, 1]
         img = MetaTensor(torch.from_numpy(np.ascontiguousarray(d.transpose(2, 1, 0)[None])),
                          affine=torch.as_tensor(np.asarray(geometry.affine_ras, dtype=np.float64)))
         t = self.pre(img)
+        nz = int(t.shape[-1])
+        entrada = t.as_tensor()
+        idx = torch.zeros(tuple(t.shape[1:]), dtype=torch.int16)
         with torch.inference_mode():
-            logits = self.inferer(t[None].to(self.dispositiu), self.xarxa)[0].cpu()
-        logits = MetaTensor(logits, affine=t.affine, applied_operations=list(t.applied_operations))
-        orig = self.inversa.inverse(logits)  # torna a la graella i l'orientació originals
-        idx = np.asarray(torch.argmax(torch.as_tensor(np.asarray(orig)), dim=0)).astype(np.int32)
-        if idx.shape != d.shape[::-1]:
-            raise SegmentationError("SORTIDA_MODEL", f"la inversa dona {idx.shape}, no {d.shape[::-1]}")
-        lab = self.valors[idx].transpose(2, 1, 0)
+            for a in range(0, nz, self.talls_per_bloc):
+                b = min(nz, a + self.talls_per_bloc)
+                lg = self.inferer(entrada[None, ..., a:b].to(self.dispositiu), self.xarxa)[0]
+                idx[..., a:b] = torch.argmax(lg, dim=0).to(torch.int16).cpu()
+                del lg
+                if progres is not None:
+                    progres(b, nz)
+        ops = self.m["convert_applied_interp_mode"](list(t.applied_operations), mode="nearest")
+        etiq = MetaTensor(idx[None].to(torch.float32), affine=t.affine, applied_operations=ops)
+        orig = self.inversa.inverse(etiq)  # torna a la graella i l'orientació originals
+        idx_o = np.rint(np.asarray(orig)[0]).astype(np.int32)
+        if idx_o.shape != d.shape[::-1]:
+            raise SegmentationError("SORTIDA_MODEL", f"la inversa dona {idx_o.shape}, no {d.shape[::-1]}")
+        lab = self.valors[np.clip(idx_o, 0, len(self.valors) - 1)].transpose(2, 1, 0)
         return component_mes_gran_per_etiqueta(lab).astype(np.int32)
 
 
 def crea_segmentador_musclemap(model_pth: str | Path, *, estacions: Iterable[str] = ("cuixa",),
                                hash_esperat: Optional[str] = None, dispositiu: str = "cpu",
-                               solapament: float = SOLAPAMENT_PER_DEFECTE) -> LabelMapSegmenter:
+                               solapament: float = SOLAPAMENT_PER_DEFECTE,
+                               talls_per_bloc: int = 8) -> LabelMapSegmenter:
     """``LabelMapSegmenter`` amb MuscleMap a partir dels fitxers locals. Cap accés a la xarxa."""
     pth, js = fitxers_model(model_pth)
     cfg = carrega_config(js)
@@ -246,7 +275,8 @@ def crea_segmentador_musclemap(model_pth: str | Path, *, estacions: Iterable[str
     musc, refs, ign = taules_musclemap(cfg, estacions)
     if not musc:
         raise SegmentationError("TAULA_ETIQUETES", f"el model no té músculs de {sorted(set(estacions))}")
-    inferencia = MuscleMapInferencia(pth, cfg, dispositiu=dispositiu, solapament=solapament)
+    inferencia = MuscleMapInferencia(pth, cfg, dispositiu=dispositiu, solapament=solapament,
+                                     talls_per_bloc=talls_per_bloc)
     versio = str(cfg.get("version") or cfg["model"].get("version") or cfg.get("model_version") or pth.parent.name)
     meta = {"nom": f"MuscleMap ({pth.stem})", "versio": versio, "llicencia": LLICENCIA, "hash_pesos": f"sha256:{h}"}
     return LabelMapSegmenter(inferencia, musc, meta, taula_referencies=refs, etiquetes_ignorades=ign)

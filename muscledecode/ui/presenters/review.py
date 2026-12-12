@@ -143,6 +143,8 @@ class ReviewPresenter(QObject):
         except Exception as exc:  # noqa: BLE001 - una configuració il·legible no ha de tombar la UI
             estat = EstatMuscleMap(True, False, f"configuració il·legible ({type(exc).__name__})")
         visible = estat.configurat and s.is_open and not s.anotacions
+        treballant = self.busy and s.font_contorns == "musclemap"
+        b.setText("MuscleMap treballant…" if treballant else "Segmentar músculs (MuscleMap)")
         b.setVisible(visible)
         b.setEnabled(visible and estat.disponible and not self.busy)
         b.setToolTip(("Contorns per múscul de MuscleMap (model local). Cal revisar-los. "
@@ -167,9 +169,11 @@ class ReviewPresenter(QObject):
                          lambda _: self._on_analyzed(), self._on_error)
 
     def analyze_musclemap(self) -> None:
-        """Torna a analitzar amb els contorns de MuscleMap (pot trigar uns minuts a la CPU)."""
-        self.statusChanged.emit("Segmentant els músculs amb MuscleMap…")
+        """Torna a analitzar amb els contorns de MuscleMap (en una imatge real pot trigar uns minuts a la CPU).
+        Mentre treballa, el botó ho diu i la barra d'estat mostra per quin tall va."""
         self.analyze("musclemap")
+        if self.busy:
+            self.statusChanged.emit("MuscleMap: preparant el model i la imatge… (pot trigar uns minuts)")
 
     def _mark(self, index: int) -> None:
         if self.busy:
@@ -617,12 +621,18 @@ class ReviewPresenter(QObject):
             self.review.tabs.setCurrentIndex(0)
             self._focus_preview()
         model = any(getattr(m, "font", None) == "preentrenat" for m in s.masks.values())
-        if model:
+        seg = next((st for st in s.analisi if st["pas"] == "segmentacio"), {})
+        if model and "ATENCIÓ" not in (seg.get("detall") or ""):
             self.statusChanged.emit(f"Contorns de MuscleMap ({len(s.masks)} músculs): cal revisar-los. "
                                     f"Anàlisi {r.get('estat', 'acabada')}, {len(s.findings)} troballes proposades.")
         elif s.font_contorns == "musclemap":
-            seg = next((st for st in s.analisi if st["pas"] == "segmentacio"), {})
-            self.statusChanged.emit(f"MuscleMap: {seg.get('detall') or 'sense contorns'}")
+            # Poc o res trobat: es diu clarament i es mostra el detall a la pestanya «Anàlisi»
+            n = len(s.masks) if model else 0
+            avis = (f"MuscleMap només ha trobat {n} músculs de cuixa: comprova que la imatge sigui una cuixa en T1."
+                    if model else f"MuscleMap no ha trobat cap múscul. {seg.get('detall') or ''}")
+            self.review.qc_text.setPlainText(avis + "\n\n" + self.review.qc_text.toPlainText())
+            self.review.side_tabs.setCurrentWidget(self.review.qc_text)
+            self.statusChanged.emit(avis)
         elif s.fingerprint is None and s.compartiments is not None:
             self.statusChanged.emit("Anàlisi feta: sense contorns de cada múscul, es proposen els compartiments "
                                     "de cuixa. Revisa'ls a la pestanya «Compartiments».")

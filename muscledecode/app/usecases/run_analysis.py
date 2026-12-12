@@ -384,26 +384,45 @@ class RunAnalysis:
     def _segmentacio_musclemap(self, base: Any) -> bool:
         """PO-14: contorns per múscul de MuscleMap quan no n'hi ha d'experts. Si el model no es pot fer
         servir, el pas queda pendent amb el motiu (la resta de l'anàlisi continua com sense contorns)."""
-        from muscledecode.app.usecases.musclemap_route import segmentador_musclemap
+        from muscledecode.app.usecases.musclemap_route import (MUSCULS_AVIS, parametres_musclemap,
+                                                               segmentador_musclemap)
         s = self.session
+
+        def progres(fets: int, total: int) -> None:
+            ev = AnalysisProgress(pas="segmentacio",
+                                  percent=round(100.0 * (self._fets + fets / max(total, 1)) / self._total, 1),
+                                  estat=f"MuscleMap, tall {fets} de {total}")
+            if self._progress is not None:
+                self._progress(ev)
+            self.bus.publish(ev)
+
         try:
-            res = segmentador_musclemap(self.config).segment(base.volume, {})
+            res = segmentador_musclemap(self.config).segment(base.volume, {"progres": progres})
+            volum_min = float((parametres_musclemap(self.config) or {}).get("volum_min_mm3", 0.0))
         except SegmentationError as exc:
             self._step("segmentacio", "pendent", f"MuscleMap no disponible ({exc.codi}): {exc}")
             return False
         except Exception as exc:  # noqa: BLE001
             raise self._falla("segmentacio", exc)
-        trobades = {rid: m for rid, m in res.masks.items() if np.asarray(m.data).any()}
+        vox_mm3 = abs(float(np.linalg.det(np.asarray(base.volume.geometry.affine_ras, float)[:3, :3])))
+        mides = {rid: int(np.count_nonzero(m.data)) * vox_mm3 for rid, m in res.masks.items()}
+        trobades = {rid: m for rid, m in res.masks.items() if mides[rid] > 0 and mides[rid] >= volum_min}
+        petites = sum(1 for rid, v in mides.items() if 0 < v < volum_min)
+        extra = f"; {petites} descartades per mida (< {volum_min:g} mm³)" if petites else ""
         if not trobades:
-            self._step("segmentacio", "pendent", "MuscleMap no ha trobat cap múscul de cuixa en aquesta T1")
+            self._step("segmentacio", "pendent", f"MuscleMap no ha trobat cap múscul de cuixa en aquesta T1{extra}")
             return False
         s.masks.clear()
         s.masks.update(trobades)
         s.referencies.update(res.referencies)
         traca = "; ".join(res.traca)
-        s.audit.append(AuditEntry("segmentacio_musclemap", f"{len(trobades)} màscares · {traca}", usuari=s.usuari))
+        s.audit.append(AuditEntry("segmentacio_musclemap", f"{len(trobades)} màscares{extra} · {traca}",
+                                  usuari=s.usuari))
+        avis = (f"; ATENCIÓ: només {len(trobades)} músculs, comprova que la imatge sigui una cuixa en T1"
+                if len(trobades) < MUSCULS_AVIS else "")
         self._step("segmentacio", "fet", f"MuscleMap: {len(trobades)} màscares de {len(res.masks)} músculs, "
-                                         f"revisió requerida; referències: {', '.join(sorted(res.referencies))}")
+                                         f"revisió requerida{extra}{avis}; referències: "
+                                         f"{', '.join(sorted(res.referencies))}")
         return True
 
     def _final(self, base: Any) -> None:

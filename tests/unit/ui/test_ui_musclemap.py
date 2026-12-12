@@ -71,10 +71,17 @@ def test_amb_model_configurat_analitza_amb_musclemap(qapp, tmp_path, monkeypatch
             assert "cal instal·lar" in b.toolTip()
             return
         b.click()
+        assert b.text() == "MuscleMap treballant…" and not b.isEnabled()
         _wait(qapp, w.presenter)
+        assert b.text() == "Segmentar músculs (MuscleMap)"
         assert s.font_contorns == "musclemap" and set(s.masks) == {"cuixa.sartori.D", "cuixa.sartori.E"}
         assert v.mask_title.text() == "Músculs · MuscleMap (cal revisar-los)"
-        assert any(e.startswith("Contorns de MuscleMap (2 músculs)") for e in estats)
+        assert any(e.startswith("MuscleMap: preparant") for e in estats)
+        assert any("MuscleMap, tall 2 de 2" in e for e in estats)
+        # Només 2 músculs: avís clar i la pestanya «Anàlisi» al davant
+        assert estats[-1].startswith("MuscleMap només ha trobat 2 músculs")
+        assert v.side_tabs.currentWidget() is v.qc_text
+        assert v.qc_text.toPlainText().startswith("MuscleMap només ha trobat 2 músculs")
         assert "MuscleMap: 2 màscares" in v.qc_text.toPlainText()
         # «Analitzar» torna als contorns experts (aquí no n'hi ha): es proposen els compartiments
         v.analyze_button.click()

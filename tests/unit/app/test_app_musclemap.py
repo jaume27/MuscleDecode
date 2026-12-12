@@ -29,6 +29,19 @@ def _config(**musclemap) -> Config:
     return Config(data={**dict(base.data), "musclemap": {**DEFAULTS_MUSCLEMAP, **musclemap}}, sha256=base.sha256)
 
 
+class _Inferencia:
+    accepta_progres = True
+
+    def __init__(self, f):
+        self.f = f
+
+    def __call__(self, d, geometry, progres=None):
+        for k in (1, 2):
+            if progres is not None:
+                progres(k, 2)
+        return self.f(d, geometry)
+
+
 def _fals_segmentador():
     """Múscul = teixit fosc del cos; costat per la x RAS (dreta = 7142, esquerra = 7141, el sartori)."""
     def inferencia(d, geometry):
@@ -43,16 +56,16 @@ def _fals_segmentador():
         lab[musc & (x < 0)[None, None, :]] = 7141
         return lab
     meta = {"nom": "MuscleMap (fals)", "versio": "prova", "llicencia": "MIT", "hash_pesos": f"sha256:{SHA}"}
-    return LabelMapSegmenter(inferencia, {7141: "cuixa.sartori.E", 7142: "cuixa.sartori.D"}, meta)
+    return LabelMapSegmenter(_Inferencia(inferencia), {7141: "cuixa.sartori.E", 7142: "cuixa.sartori.D"}, meta)
 
 
-def _sessio(font: str, config: Config, monkeypatch=None, fals=True) -> Session:
+def _sessio(font: str, config: Config, monkeypatch=None, fals=True, events=None) -> Session:
     if monkeypatch is not None and fals:
         monkeypatch.setattr(musclemap_route, "segmentador_musclemap", lambda _c: _fals_segmentador())
     s, b = Session(), EventBus()
     OpenStudy(s, b).execute(synthetic_ref(seed=7, sense_contorns=True))
     s.font_contorns = font
-    RunAnalysis(s, b, config).execute()
+    RunAnalysis(s, b, config).execute(progress=events.append if events is not None else None)
     return s
 
 
@@ -75,6 +88,8 @@ def test_la_configuracio_per_defecte_te_musclemap_desactivat():
     {"model": "m.pth", "sha256": SHA, "solapament": 1.0},
     {"model": "m.pth", "sha256": SHA, "solapament": True},
     {"model": "m.pth", "sha256": SHA, "inventada": 1},
+    {"model": "m.pth", "sha256": SHA, "talls_per_bloc": 0},
+    {"model": "m.pth", "sha256": SHA, "volum_min_mm3": -1},
 ])
 def test_configuracio_incorrecta(musclemap):
     c = _config(**musclemap)
@@ -131,3 +146,33 @@ def test_tancar_l_estudi_torna_a_la_font_experta(monkeypatch):
     s = _sessio("musclemap", _config(model="m.pth", sha256=SHA), monkeypatch)
     s.clear()
     assert s.font_contorns == "expert" and not s.masks
+
+
+def test_progres_per_talls_i_avis_de_pocs_musculs(monkeypatch):
+    events = []
+    s = _sessio("musclemap", _config(model="m.pth", sha256=SHA), monkeypatch, events=events)
+    mm = [e for e in events if e.pas == "segmentacio" and e.estat.startswith("MuscleMap")]
+    assert [e.estat for e in mm] == ["MuscleMap, tall 1 de 2", "MuscleMap, tall 2 de 2"]
+    assert mm[0].percent < mm[1].percent
+    assert "ATENCIÓ: només 2 músculs" in _pas(s, "segmentacio")["detall"]
+
+
+def test_mascares_massa_petites_es_descarten(monkeypatch):
+    s = _sessio("musclemap", _config(model="m.pth", sha256=SHA, volum_min_mm3=1e12), monkeypatch)
+    seg = _pas(s, "segmentacio")
+    assert seg["estat"] == "pendent" and "2 descartades per mida" in seg["detall"]
+    assert not s.masks and s.compartiments is not None
+
+
+def test_dispositiu_auto(monkeypatch):
+    from muscledecode.app.usecases.musclemap_route import resol_dispositiu
+    assert resol_dispositiu("cpu") == "cpu" and resol_dispositiu("mps") == "mps"
+    torch = pytest.importorskip("torch")
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    monkeypatch.setattr(torch.backends.mps, "is_available", lambda: False)
+    assert resol_dispositiu("auto") == "cpu"
+    monkeypatch.setattr(torch.backends.mps, "is_available", lambda: True)
+    assert resol_dispositiu("auto") == "mps"
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    assert resol_dispositiu("auto") == "cuda"
+    assert parametres_musclemap(_config(model="m.pth", sha256=SHA))["dispositiu"] == "auto"
