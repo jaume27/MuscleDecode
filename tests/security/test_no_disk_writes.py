@@ -175,7 +175,7 @@ session, bus = Session(), EventBus()
 OpenStudy(session, bus).execute(list_studies(STUDY_ROOT)[0])
 RunAnalysis(session, bus, CONFIG).execute()
 assert session.qc is not None and session.derived["fusio_T1"].data.shape[0] == 12
-assert session.compartiments is None and SegmentThighs(session).available()
+assert SegmentThighs(session).available()   # sense contorns: pla B (la cuixa pot venir ja proposada, PO-13)
 preview = SegmentThighs(session).execute(2, 8)
 assert len(preview.masks) == 6 and preview.slices
 assert not session.masks and not session.fingerprint

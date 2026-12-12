@@ -113,7 +113,9 @@ def test_compartments_study_has_no_heatmap_but_downloads(qapp, win, tmp_path):
     _wait(qapp, win)
     resum = resum_estudi(win.session)
     assert win.stack.currentWidget() is win.study and resum.ruta == "compartiments"
-    assert not win.study.mode_heat.isEnabled() and win.study.table.rowCount() == 3
+    assert win.study.mode_heat.isEnabled() and win.study.table.rowCount() == 3       # heatmap per compartiment
+    heat = mapa_greix(win.session)
+    assert heat is not None and np.nanmax(heat) <= 1 and np.isfinite(heat).any()
     win.study.download_button.click()
     _wait(qapp, win)
     assert resum_estudi(win.session).pendents == 0 and p.last_saved is not None

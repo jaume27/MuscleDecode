@@ -16,7 +16,7 @@ Ronda 2 (R1):
 from __future__ import annotations
 
 import dataclasses
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any, Optional
 
 import numpy as np
@@ -50,6 +50,7 @@ class ThighPreview:
     c2: Any = None                              # processing.quantification.resultat_c2.ResultatC2
     c2_error: Optional[str] = None
     avisos: tuple[str, ...] = ()
+    mapes: dict = field(default_factory=dict)   # id_regio → ResultatGreixT1 (heatmap de la pantalla «Estudi»)
 
     @property
     def versio(self) -> int:
@@ -66,7 +67,8 @@ def _readonly(a: np.ndarray) -> np.ndarray:
     return a
 
 
-def _preview(seg: SegmentationResult, source: str, vol, c2=None, c2_error=None, avisos=()) -> ThighPreview:
+def _preview(seg: SegmentationResult, source: str, vol, c2=None, c2_error=None, avisos=(),
+             mapes=None) -> ThighPreview:
     first, last = seg.interval
     aff = vol.geometry.affine_ras
     pixel_mm2 = float(np.linalg.norm(np.cross(aff[:3, 0], aff[:3, 1])))
@@ -81,7 +83,28 @@ def _preview(seg: SegmentationResult, source: str, vol, c2=None, c2_error=None, 
     if not seg.omissions:
         omissions = {int(k): r for k, r in seg.talls_sense_segmentacio.items()}
     return ThighPreview(first, last, source, dict(seg.masks), areas, dict(sorted(omissions.items())),
-                        tuple(int(k) for k in np.flatnonzero(active)), seg, c2, c2_error, tuple(avisos))
+                        tuple(int(k) for k in np.flatnonzero(active)), seg, c2, c2_error, tuple(avisos),
+                        dict(mapes or {}))
+
+
+def _mapes_greix(vol, seg: SegmentationResult) -> dict:
+    """Heatmap dels compartiments: probabilitat de greix per vòxel amb el mateix model que les mesures
+    (Ĩ amb fons i greix subcutani, GMM de 2 components amb ajust conjunt). Només per mostrar-lo: si
+    falla, no hi ha heatmap i les mesures no canvien."""
+    try:
+        from muscledecode.processing.preproc import relative_intensity_t1_detallat
+        from muscledecode.processing.quantification.fat_t1 import fat_t1_tots
+        forma = vol.data.shape
+        refs = {}
+        for nom in ("fons", "greix_subcutani"):
+            r = seg.referencies.get(nom)
+            refs[nom] = np.asarray(r, bool) if r is not None and np.shape(r) == forma else np.zeros(forma, bool)
+        rel, _ = relative_intensity_t1_detallat(vol, refs)
+        res = fat_t1_tots(rel, seg.masks, metode="gmm2", abast="conjunt", focus_min_mm2="pendent",
+                          ancorar_greix=True, variancia_comuna=True)
+        return {rid: r for rid, r in res.items() if getattr(r, "prob_greix", None) is not None}
+    except Exception:  # noqa: BLE001
+        return {}
 
 
 def _mesura(s: Session, vol, seg: SegmentationResult):
@@ -169,7 +192,7 @@ class SegmentThighs:
             geometry=vol.geometry, interval=(first, last), versio=1)
         c2, err, avisos = _mesura(s, vol, seg)
         _check_fresh(s, rev)
-        preview = _preview(seg, source, vol, c2, err, avisos)
+        preview = _preview(seg, source, vol, c2, err, avisos, _mapes_greix(vol, seg))
         s.compartiments = preview
         s.compartiments_rev += 1
         s.audit.append(AuditEntry("compartiments", preview.summary, usuari=s.usuari))
@@ -200,7 +223,7 @@ class CorrectThighContour:
             return corr
         c2, err, avisos = _mesura(s, vol, corr.resultat)
         _check_fresh(s, rev)
-        nova = _preview(corr.resultat, p.source, vol, c2, err, avisos)
+        nova = _preview(corr.resultat, p.source, vol, c2, err, avisos, _mapes_greix(vol, corr.resultat))
         afectades = set()
         for regs in corr.dependencies.values():
             afectades |= {r for r in regs if r in p.seg.masks}

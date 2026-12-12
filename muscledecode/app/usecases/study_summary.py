@@ -169,7 +169,10 @@ def mascares_estudi(s: Session) -> dict[str, Any]:
 def mapa_greix(s: Session) -> Optional[np.ndarray]:
     """Heatmap: probabilitat de greix (0–1) per vòxel de múscul; NaN fora. None si no n'hi ha."""
     base = volum_base(s)
-    mapes = getattr(s, "mapes_greix", None) or {}
+    if _ruta(s) == "compartiments":
+        mapes = getattr(s.compartiments, "mapes", None) or {}
+    else:
+        mapes = getattr(s, "mapes_greix", None) or {}
     if base is None or not mapes:
         return None
     out = np.full(base.data.shape, np.nan, dtype=np.float32)
