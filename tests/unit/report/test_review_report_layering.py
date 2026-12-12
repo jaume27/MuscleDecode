@@ -8,10 +8,11 @@
 from __future__ import annotations
 
 import ast
-import subprocess
 import sys
 import textwrap
 from pathlib import Path
+
+from tools.subproces_net import executa_python_net  # sys.path i entorn de Windows (guia C17)
 
 ROOT = Path(__file__).resolve().parents[3]
 PKGS = [ROOT / "muscledecode" / "domain" / "review", ROOT / "muscledecode" / "domain" / "report"]
@@ -62,6 +63,6 @@ def test_revisio_i_informe_no_escriuen_al_disc():
             render_report(r, fmt)
         print('EVENTS', events)
     """)
-    r = subprocess.run([sys.executable, "-B", "-I", "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=120)
+    r = executa_python_net(code, cwd=ROOT, timeout=120)
     assert r.returncode == 0, r.stderr
     assert "EVENTS []" in r.stdout, r.stdout

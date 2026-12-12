@@ -22,8 +22,12 @@ from typing import Mapping, Optional
 
 # Variables sense les quals Python o les llibreries bàsiques no arrenquen a Windows.
 # No porten dades de cap cas.
+# SYSTEMDRIVE / PROGRAMDATA / ALLUSERSPROFILE: sense elles, Windows no pot expandir
+# «%SystemDrive%\ProgramData» i crea les seves memòries cau del sistema (Caches\*.db) en una
+# carpeta literal «%SystemDrive%» dins del directori de treball (guia C19).
 VARIABLES_IMPRESCINDIBLES = ("SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "NUMBER_OF_PROCESSORS",
-                             "PROCESSOR_ARCHITECTURE")
+                             "PROCESSOR_ARCHITECTURE", "SYSTEMDRIVE", "PROGRAMDATA",
+                             "ALLUSERSPROFILE")
 
 
 def camins_del_pare() -> list[str]:

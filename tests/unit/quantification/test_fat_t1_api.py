@@ -9,7 +9,8 @@ import pytest
 
 from muscledecode.processing.quantification import (CLAUS, METODES, AjustT1, ResultatGreixT1, ajusta_gmm_t1,
                                                     fat_t1, fat_t1_tots)
-from muscledecode.processing.quantification._codis import CodiProvisional
+from muscledecode.model.types import MOTIUS_PROVISIONALS, MotiuNoAvaluable
+from muscledecode.model.validate import load_schema
 from muscledecode.processing.quantification._types import Estat, Mesura, SequenceClass
 from r3_quant_helpers import RECOMANADA, fantoma_rel, geometria, mascara, volum
 
@@ -194,7 +195,7 @@ def _comprova_na(r, codi):
 def test_mascara_no_identificable():
     rel, mk = cas_simple()
     _comprova_na(fat_t1(rel, dataclasses.replace(mk, estat="no_identificable"), focus_min_mm2=0.0),
-                 CodiProvisional.MASCARA_NO_IDENTIFICABLE)
+                 MotiuNoAvaluable.MASCARA_NO_IDENTIFICABLE)
 
 
 @pytest.mark.parametrize("n", [0, 1, 9])
@@ -202,7 +203,7 @@ def test_mascara_massa_petita(n):
     rel, _ = cas_simple()
     m = np.zeros((1, 60, 60), bool)
     m[0, 20, 20:20 + n] = True
-    _comprova_na(fat_t1(rel, mascara(m), focus_min_mm2=0.0), CodiProvisional.MASCARA_INSUFICIENT)
+    _comprova_na(fat_t1(rel, mascara(m), focus_min_mm2=0.0), MotiuNoAvaluable.MASCARA_INSUFICIENT)
 
 
 def test_mascara_de_10_voxels_ja_es_mesura():
@@ -218,13 +219,13 @@ def test_min_voxels_configurable():
     m = np.zeros((1, 60, 60), bool)
     m[0, 20, 20:30] = True
     _comprova_na(fat_t1(rel, mascara(m), "llindar", llindar=0.65, focus_min_mm2=0.0, min_voxels=11),
-                 CodiProvisional.MASCARA_INSUFICIENT)
+                 MotiuNoAvaluable.MASCARA_INSUFICIENT)
 
 
 def test_tot_nan_dona_valors_no_finits():
     rel, mk = cas_simple()
     _comprova_na(fat_t1(volum(np.full((1, 60, 60), np.nan)), mk, focus_min_mm2=0.0),
-                 CodiProvisional.VALORS_NO_FINITS)
+                 MotiuNoAvaluable.VALORS_NO_FINITS)
 
 
 def test_nan_parcial_s_exclou_i_es_compta():
@@ -245,7 +246,7 @@ def test_muscul_sa_sense_ancoratge_no_forca_una_classe_de_greix():
     m[0, 10:50, 10:50] = True
     d[0, 10:50, 10:50] = np.random.default_rng(0).normal(0.3, 0.03, (40, 40))
     r = fat_t1(volum(d), mascara(m), focus_min_mm2=0.0)
-    _comprova_na(r, CodiProvisional.DISTRIBUCIO_UNIMODAL)
+    _comprova_na(r, MotiuNoAvaluable.DISTRIBUCIO_UNIMODAL)
     assert r.ajust is not None and r.ajust.unimodal
     ra = fat_t1(volum(d), mascara(m), focus_min_mm2=0.0, ancorar_greix=True)
     assert ra.avaluable and ra.mesures["fraccio_area_greix_t1"].valor < 0.5
@@ -256,13 +257,16 @@ def test_otsu_amb_valors_constants_no_es_avaluable():
     m = np.zeros_like(d, bool)
     m[0, 10:50, 10:50] = True
     d[m] = 0.3
-    _comprova_na(fat_t1(volum(d), mascara(m), "otsu", focus_min_mm2=0.0), CodiProvisional.DISTRIBUCIO_UNIMODAL)
+    _comprova_na(fat_t1(volum(d), mascara(m), "otsu", focus_min_mm2=0.0), MotiuNoAvaluable.DISTRIBUCIO_UNIMODAL)
 
 
 def test_codis_provisionals_son_strings_estables():
-    assert {c.value for c in CodiProvisional} == {"MASCARA_NO_IDENTIFICABLE", "MASCARA_INSUFICIENT",
-                                                  "VALORS_NO_FINITS", "DISTRIBUCIO_UNIMODAL"}
-    assert all(c.provisional for c in CodiProvisional)
+    """D8: els 4 codis del greix T1 són al model i a l'esquema, marcats com a provisionals."""
+    esperats = {"MASCARA_NO_IDENTIFICABLE", "MASCARA_INSUFICIENT", "VALORS_NO_FINITS", "DISTRIBUCIO_UNIMODAL"}
+    assert MOTIUS_PROVISIONALS == esperats
+    assert all(MotiuNoAvaluable(c).provisional for c in esperats)
+    assert not MotiuNoAvaluable.SEQUENCIA_ABSENT.provisional
+    assert esperats <= set(load_schema()["$defs"]["motiu_codi"]["enum"])
 
 
 # ------------------------------------------------------------------ immutabilitat i coherència
@@ -311,7 +315,7 @@ def test_conjunt_exclou_mascares_no_avaluables_de_l_ajust():
     ms[rid] = dataclasses.replace(ms[rid], estat="no_identificable")
     r = fat_t1_tots(rel, ms, focus_min_mm2=0.0, **RECOMANADA)
     assert rid not in r["cuixa.gracil.D"].ajust.regions
-    assert r[rid].mesures["n_focus"].motiu_codi is CodiProvisional.MASCARA_NO_IDENTIFICABLE
+    assert r[rid].mesures["n_focus"].motiu_codi is MotiuNoAvaluable.MASCARA_NO_IDENTIFICABLE
 
 
 def test_conjunt_sense_cap_mascara_avaluable():

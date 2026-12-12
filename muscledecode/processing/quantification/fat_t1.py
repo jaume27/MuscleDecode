@@ -55,8 +55,7 @@ from typing import Literal, Mapping, Optional
 import numpy as np
 from scipy import ndimage
 
-from ._codis import CodiProvisional
-from ._types import Estat, ImageVolume, Mesura, MuscleMask, SequenceClass
+from ._types import Estat, ImageVolume, Mesura, MotiuNoAvaluable, MuscleMask, SequenceClass
 from .gmm1d import Gmm1D, ajusta_gmm1d
 
 Metode = Literal["gmm2", "gmm2_suau", "llindar", "otsu", "midgrey", "lineal"]
@@ -314,12 +313,12 @@ def fat_t1(rel: ImageVolume, mask: MuscleMask, metode: Metode = "gmm2", *,
         base.update(abast=abast, ancorat=ancorar_greix, variancia_comuna=variancia_comuna)
 
     if mask.estat != "ok":
-        return ResultatGreixT1(rid, _no_avaluable(CodiProvisional.MASCARA_NO_IDENTIFICABLE,
+        return ResultatGreixT1(rid, _no_avaluable(MotiuNoAvaluable.MASCARA_NO_IDENTIFICABLE,
                                                   "la segmentació marca el múscul com a no identificable", base))
     m = np.asarray(mask.data, dtype=bool)
     n_mask = int(m.sum())
     if n_mask < min_voxels:
-        return ResultatGreixT1(rid, _no_avaluable(CodiProvisional.MASCARA_INSUFICIENT,
+        return ResultatGreixT1(rid, _no_avaluable(MotiuNoAvaluable.MASCARA_INSUFICIENT,
                                                   f"màscara amb {n_mask} vòxels (< {min_voxels})",
                                                   {**base, "n_voxels_mascara": n_mask}))
     sl = _bbox3(m)
@@ -329,7 +328,7 @@ def fat_t1(rel: ImageVolume, mask: MuscleMask, metode: Metode = "gmm2", *,
     n_fin = int(finit.sum())
     base.update(n_voxels_mascara=n_mask, n_voxels_mesurats=n_fin, n_voxels_exclosos_no_finits=n_mask - n_fin)
     if n_fin < min_voxels:
-        return ResultatGreixT1(rid, _no_avaluable(CodiProvisional.VALORS_NO_FINITS,
+        return ResultatGreixT1(rid, _no_avaluable(MotiuNoAvaluable.VALORS_NO_FINITS,
                                                   f"només {n_fin} vòxels amb Ĩ finita (< {min_voxels}); "
                                                   "probablement talls sense referència de greix subcutani", base))
     vals = rc[finit]
@@ -344,13 +343,13 @@ def fat_t1(rel: ImageVolume, mask: MuscleMask, metode: Metode = "gmm2", *,
                 aj = ajusta_gmm_t1(vals, abast="muscul", ancorar_greix=ancorar_greix,
                                    variancia_comuna=variancia_comuna, regions=(rid,))
             except ValueError as e:   # massa pocs vòxels per a K = 3
-                return ResultatGreixT1(rid, _no_avaluable(CodiProvisional.MASCARA_INSUFICIENT, str(e), base))
+                return ResultatGreixT1(rid, _no_avaluable(MotiuNoAvaluable.MASCARA_INSUFICIENT, str(e), base))
         else:
             aj = ajust
         params["gmm"] = aj.resum()
         if aj.unimodal:
             return ResultatGreixT1(rid, _no_avaluable(
-                CodiProvisional.DISTRIBUCIO_UNIMODAL,
+                MotiuNoAvaluable.DISTRIBUCIO_UNIMODAL,
                 "la GMM no troba dues classes (BIC de 1 component ≤ BIC de 2): no es força una classe de greix",
                 params), ajust=aj)
 
@@ -360,7 +359,7 @@ def fat_t1(rel: ImageVolume, mask: MuscleMask, metode: Metode = "gmm2", *,
     elif metode == "lineal":
         mu = mu_muscul if mu_muscul is not None else aj.mu_muscul
         if not mu < 1.0:
-            return ResultatGreixT1(rid, _no_avaluable(CodiProvisional.DISTRIBUCIO_UNIMODAL,
+            return ResultatGreixT1(rid, _no_avaluable(MotiuNoAvaluable.DISTRIBUCIO_UNIMODAL,
                                                       f"μ_múscul = {mu:.3f} ≥ 1: no es pot separar", params), ajust=aj)
         prob[finit] = np.clip((vals - mu) / (1.0 - mu), 0.0, 1.0)
         params.update(mu_muscul=float(mu), origen_mu_muscul="donat" if mu_muscul is not None else "gmm")
@@ -370,7 +369,7 @@ def fat_t1(rel: ImageVolume, mask: MuscleMask, metode: Metode = "gmm2", *,
     elif metode == "otsu":
         from skimage.filters import threshold_otsu
         if np.ptp(vals) == 0:
-            return ResultatGreixT1(rid, _no_avaluable(CodiProvisional.DISTRIBUCIO_UNIMODAL,
+            return ResultatGreixT1(rid, _no_avaluable(MotiuNoAvaluable.DISTRIBUCIO_UNIMODAL,
                                                       "Ĩ constant dins la màscara: Otsu no està definit", params))
         t = float(threshold_otsu(vals, nbins=int(nbins)))
         prob[finit] = (vals > t).astype(np.float64)

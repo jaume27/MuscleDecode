@@ -35,8 +35,9 @@
       "enum": ["T1", "STIR", "DIXON_W", "DIXON_F", "DIXON_IP", "DIXON_OP", "DIXON_FF", "T2_MAP", "DTI", "DESCONEGUDA"]
     },
     "motiu_codi": {
-      "description": "TODO(pendent): 5 dels 12 codis de [PS]. Els 7 restants són a l'esquema de pol.",
-      "enum": ["SEQUENCIA_ABSENT", "QC_ARTEFACTE", "INTERCANVI_GREIX_AIGUA", "SENSE_NORMA_REFERENCIA", "LLINDAR_NO_CALIBRAT"]
+      "description": "TODO(pendent): 5 dels 12 codis de [PS] (els 7 restants són a l'esquema de pol) + 4 codis PROVISIONALS del greix T1 (decisió D8, PROPOSTA): MASCARA_NO_IDENTIFICABLE, MASCARA_INSUFICIENT, VALORS_NO_FINITS, DISTRIBUCIO_UNIMODAL.",
+      "enum": ["SEQUENCIA_ABSENT", "QC_ARTEFACTE", "INTERCANVI_GREIX_AIGUA", "SENSE_NORMA_REFERENCIA", "LLINDAR_NO_CALIBRAT",
+               "MASCARA_NO_IDENTIFICABLE", "MASCARA_INSUFICIENT", "VALORS_NO_FINITS", "DISTRIBUCIO_UNIMODAL"]
     },
     "origen": { "enum": ["motor1", "expert"] },
     "llista_refs": { "type": "array", "items": { "$ref": "#/$defs/snake" } },

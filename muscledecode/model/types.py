@@ -37,7 +37,7 @@ import numpy as np
 __all__ = [
     "Lateralitat", "Estacio", "Capa", "OrigenLlindar", "Origen", "FontMascara",
     "EstatMascara", "EstatTroballa", "OrigenTroballa", "Decisio", "COMPARTIMENTS",
-    "SequenceClass", "Estat", "MotiuNoAvaluable",
+    "SequenceClass", "Estat", "MotiuNoAvaluable", "MOTIUS_PROVISIONALS",
     "Geometry", "SeriesInfo", "ImageVolume", "Study",
     "MuscleId", "MuscleMask",
     "Mesura", "ValorEscala", "EvidenciaVisual", "RegionObservation",
@@ -99,6 +99,11 @@ class MotiuNoAvaluable(str, Enum):
     L'esquema de pol en té 12; aquí només hi ha els 5 que coneixem.
     TODO(pendent): els 7 codis restants són a ``esquema_sortida_musculdecode.schema.json``.
     **No s'han d'inventar**: un codi desconegut fa fallar la validació (falla en tancat).
+
+    Excepció acordada per l'equip (decisió D8, 12/12/2026): els 4 codis de ``MOTIUS_PROVISIONALS``
+    els fa servir el greix T1 (R3) per a casos que cap dels 5 cobreix. Són **PROPOSTA**: quan
+    arribi l'esquema de [PS], cada un se substitueix pel codi oficial que hi correspongui (o
+    s'hi afegeix amb acord de l'equip). Mateixa llista a ``schema/fingerprint.schema.json``.
     """
 
     SEQUENCIA_ABSENT = "SEQUENCIA_ABSENT"
@@ -106,6 +111,21 @@ class MotiuNoAvaluable(str, Enum):
     INTERCANVI_GREIX_AIGUA = "INTERCANVI_GREIX_AIGUA"
     SENSE_NORMA_REFERENCIA = "SENSE_NORMA_REFERENCIA"
     LLINDAR_NO_CALIBRAT = "LLINDAR_NO_CALIBRAT"
+    # PROVISIONALS (D8) — greix T1:
+    MASCARA_NO_IDENTIFICABLE = "MASCARA_NO_IDENTIFICABLE"  # MuscleMask.estat == "no_identificable"
+    MASCARA_INSUFICIENT = "MASCARA_INSUFICIENT"            # màscara buida o amb < min_voxels vòxels
+    VALORS_NO_FINITS = "VALORS_NO_FINITS"                  # < min_voxels vòxels amb Ĩ finita
+    DISTRIBUCIO_UNIMODAL = "DISTRIBUCIO_UNIMODAL"          # la GMM no troba dues classes (BIC)
+
+    @property
+    def provisional(self) -> bool:
+        """``True`` si el codi és una PROPOSTA de l'equip i no surt de [PS] (D8)."""
+        return self.value in MOTIUS_PROVISIONALS
+
+
+#: Codis de ``MotiuNoAvaluable`` que no surten de [PS] (D8, PROPOSTA). Vegeu el docstring.
+MOTIUS_PROVISIONALS = frozenset({"MASCARA_NO_IDENTIFICABLE", "MASCARA_INSUFICIENT",
+                                 "VALORS_NO_FINITS", "DISTRIBUCIO_UNIMODAL"})
 
 
 # ---------------------------------------------------------------------------------------------

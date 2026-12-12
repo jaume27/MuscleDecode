@@ -15,6 +15,8 @@ import sys
 import textwrap
 from pathlib import Path
 
+from tools.subproces_net import executa_python_net  # sys.path i entorn de Windows (guia C17)
+
 ROOT = Path(__file__).resolve().parents[3]
 MODEL = ROOT / "muscledecode" / "model"
 STDLIB = set(sys.stdlib_module_names)
@@ -51,9 +53,7 @@ def test_model_no_importa_cap_paquet_del_projecte_ni_qt():
 
 
 def _run_clean(code: str) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, "-B", "-I", "-c", textwrap.dedent(code)], cwd=ROOT,
-                          capture_output=True, text=True, timeout=120,
-                          env=None)
+    return executa_python_net(textwrap.dedent(code), cwd=ROOT, timeout=120)
 
 
 def test_types_no_necessita_jsonschema():

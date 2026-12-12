@@ -29,7 +29,7 @@ ARREL = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ARREL / "tests" / "unit" / "io"))
 
 GUARD = r'''
-import atexit, os, sys
+import atexit, os, sys, traceback
 ALLOWED = {allowed!r}
 WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
 VIOLATIONS = []
@@ -39,6 +39,8 @@ def _deny(what):
     # l'excepció i continua, el procés igualment acabarà amb error.
     VIOLATIONS.append(what)
     sys.stderr.write("MUSCLEDECODE_ESCRIPTURA_PROHIBIDA " + what + "\n")
+    # Qui ho ha fet (només camins de codi i línies; cap dada): per diagnosticar-ho sense repetir.
+    sys.stderr.write("".join(traceback.format_stack(limit=14)[:-2]))
     raise PermissionError("MUSCLEDECODE_ESCRIPTURA_PROHIBIDA " + what)
 
 @atexit.register
@@ -86,6 +88,13 @@ def run_guarded(body: str, *, study: Path, home: Path, allowed_dir: Optional[Pat
         "from muscledecode.app import Session, EventBus, OpenStudy, RunAnalysis, CloseStudy, load_config",
         "from muscledecode.io import synthetic_ref",
         "CONFIG = load_config()",
+        # Windows + Python ≤ 3.11: la primera crida a `platform.uname()` (la fan llibreries per
+        # saber el sistema) executa «cmd /c ver» amb subprocess i obre `nul`. No escriu res, però
+        # el hook ho prohibeix; es fa aquí, abans del hook, com la resta d'inicialitzacions.
+        "import platform; platform.uname()",
+        # numpy.testing, en importar-se, prova d'executar `lscpu` (per saber si la CPU té SVE).
+        # A Windows no existeix i no escriu res; alguna llibreria l'importa tard, després del hook.
+        "import numpy.testing",
         textwrap.dedent(pre_imports),
         GUARD.format(allowed=allowed),
         "sys.addaudithook(_hook)",
@@ -105,6 +114,7 @@ def run_guarded(body: str, *, study: Path, home: Path, allowed_dir: Optional[Pat
     if os.name == "nt":                         # a Windows les caches i temporals van per aquí
         env.setdefault("TEMP", str(home / "tmp"))
         env.setdefault("TMP", str(home / "tmp"))
+        env.setdefault("USERPROFILE", str(home))   # `Path.home()` a Windows (equival a HOME)
     return subprocess.run([sys.executable, "-I", "-B", "-c", code], cwd=home, capture_output=True,
                           text=True, env=env, timeout=600)
 

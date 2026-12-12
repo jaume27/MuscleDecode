@@ -34,9 +34,15 @@ def _errors(fp) -> list[str]:
     return exc.value.errors
 
 
-def _assert_rejected(fp, fragment: str) -> None:
+# Llista buida amb minItems=1: jsonschema ≥ 4.18 diu «should be non-empty», les versions
+# anteriors «is too short». Acceptem tots dos textos (guia C19).
+BUIDA = ("should be non-empty", "is too short")
+
+
+def _assert_rejected(fp, fragment) -> None:
     errs = _errors(fp)
-    assert any(fragment in e for e in errs), errs
+    fragments = (fragment,) if isinstance(fragment, str) else tuple(fragment)
+    assert any(f in e for e in errs for f in fragments), errs
 
 
 @pytest.fixture
@@ -107,7 +113,7 @@ def test_no_avaluable_amb_valor_zero(fp):
 
 def test_regio_sense_evidencia_visual(fp):
     fp["regions"][0]["evidencia_visual"] = []
-    _assert_rejected(fp, "should be non-empty")
+    _assert_rejected(fp, BUIDA)
 
 
 def test_regio_sense_bloc_evidencia_visual(fp):
@@ -164,7 +170,7 @@ def test_capacitats_completes_i_tancades(fp):
 
 def test_sense_regions(fp):
     fp["regions"] = []
-    _assert_rejected(fp, "should be non-empty")
+    _assert_rejected(fp, BUIDA)
 
 
 def test_tots_els_errors_es_retornen_junts(fp):
@@ -289,7 +295,7 @@ def test_agregat_no_avaluable_ha_de_ser_a_limitacions(fp):
 
 def test_troballa_atipica_sense_ancoratge(fp):
     fp["troballes_atipiques"].append({"tipus": "asimetria", "descripcio": "x", "camps_suport": []})
-    _assert_rejected(fp, "should be non-empty")
+    _assert_rejected(fp, BUIDA)
 
 
 def test_troballa_atipica_d_una_regio_inexistent(fp):
