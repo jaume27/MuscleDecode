@@ -8,10 +8,14 @@ from .base import SegmentationError, SegmentationResult, Segmenter
 from .compartments import COMPARTIMENTS_CUIXA, DEFAULT_COMPARTMENT_PARAMS, CompartmentSegmenter
 from .confidence import LLINDAR_REVISIO, plausibilitat_mascara, requereix_revisio, segmentation_confidence
 from .edit import ContourEditError, apply_contour_correction, edit_contour
+from .interval import afi_retall, reinsereix_resultat, retalla_interval
 from .expert_import import FONTS_ACCEPTADES, ExpertImportSegmenter
 from .references import DEFAULT_REFERENCE_PARAMS, REFERENCIES_REQUERIDES, referencies_automatiques
 
 __all__ = [
+    "afi_retall",
+    "reinsereix_resultat",
+    "retalla_interval",
     "COMPARTIMENTS_CUIXA",
     "CompartmentSegmenter",
     "DEFAULT_COMPARTMENT_PARAMS",

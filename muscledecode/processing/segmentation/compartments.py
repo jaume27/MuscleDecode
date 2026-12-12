@@ -5,7 +5,9 @@ compartiments de la cuixa: **anterior, medial i posterior**. Mètode, per tall i
 memòria, sense dependències noves):
 
 1. **Cuixes:** els dos components més grans del cos (`body_mask`). La de x RAS+ més gran és la dreta
-   (lateralitat sempre des de l'afí). Un tall amb una sola cuixa visible no es segmenta.
+   (lateralitat sempre des de l'afí). Amb una sola cuixa visible, només se segmenta si el costat es
+   pot atribuir per la posició de les cuixes als talls del mateix volum on se'n veuen dues; si no,
+   omissió ``LATERALITAT_INCERTA`` (PO-9).
 2. **Fèmur:** medul·la (greix brillant) tancada, que no toca la pell, amb un anell fosc al voltant
    (cortical). Es tria el candidat més fosc al voltant i s'hi afegeix la cortical per dilatació.
    Sense fèmur, el tall no es segmenta (el centre dels sectors seria arbitrari).
@@ -25,6 +27,12 @@ Sortida: una ``MuscleMask`` per compartiment i costat, amb ``id_regio`` ``cuixa.
 i ``compartiment=<c>``, ``font="compartiments"``, ``confianca=None`` i **sempre**
 ``revisio_requerida=True``. Referències: ``femur`` (detectat) i ``greix_subcutani``, ``fons`` i ``cos``
 (`referencies_automatiques`, PO-2).
+
+Omissions (PO-9): ``SegmentationResult.omissions[id_regio][tall]`` amb el motiu per costat:
+``SENSE_COS``, ``COSTAT_ABSENT`` (només es veu l'altra cuixa), ``LATERALITAT_INCERTA``,
+``CUIXA_SENSE_CONTRAST``, ``SENSE_FEMUR`` i ``SENSE_ENVOLUPANT``. ``talls_sense_segmentacio`` en
+conserva el resum per tall amb els codis anteriors (``UNA_SOLA_CUIXA`` per a les dues primeres
+situacions d'una cuixa sola).
 
 Limitacions: les fronteres són sectors rectes, no septes reals. L'envolupant inclou el greix
 intermuscular, que puja la fracció de greix per compartiment. Només serveix per a l'estació de cuixa.
@@ -66,6 +74,7 @@ DEFAULT_COMPARTMENT_PARAMS: dict[str, Any] = {
     "area_medul_la_mm2": (20.0, 2000.0),  # PROPOSTA
     "fraccio_min_raigs_valids": 0.3,  # PROPOSTA
     "area_min_component_fosc_mm2": 50.0,  # PROPOSTA: deixa fora vasos del subcutani (safena)
+    "fraccio_min_classe_contrast": 0.01,  # PROPOSTA: classe d'Otsu minoritària < 1 % → sense contrast
 }
 
 _ETIQUETA_BASE = 900  # etiquetes de màscara dels compartiments (fora del rang dels músculs)
@@ -221,6 +230,61 @@ def _envolupant(img: np.ndarray, cuixa: np.ndarray, femur: np.ndarray, thr: floa
     return env, phi_img
 
 
+_COSTATS = ("D", "E")
+
+
+def _x_ras(aff: np.ndarray, mask2d: np.ndarray) -> np.ndarray:
+    j, i = np.argwhere(mask2d).mean(axis=0)
+    return aff[:2, :2] @ np.array([i, j])  # (x, y) RAS sense l'origen (només per comparar)
+
+
+def _assigna_costats(cos: np.ndarray, aff: np.ndarray, area_px: float, p: Mapping[str, Any]):
+    """Per tall: ``{costat: màscara 2D de la cuixa}`` o un motiu d'omissió per a tot el tall.
+
+    - Dues cuixes (els dos components més grans ≥ ``area_min_cuixa_mm2``): la de x RAS més gran és
+      la dreta.
+    - Una sola cuixa: s'atribueix al costat la posició de referència del qual (mediana dels talls
+      del mateix volum amb dues cuixes) és clarament la més propera: a menys d'un terç de la
+      separació entre cuixes i amb una àrea ≤ 1,5 vegades la mediana d'una cuixa (si és més gran,
+      poden ser les dues cuixes juntes). Si no, ``LATERALITAT_INCERTA``: no s'endevina el costat.
+    - Cap cuixa: ``SENSE_COS``.
+    """
+    amin = float(p["area_min_cuixa_mm2"]) / area_px
+    per_tall: list[list[np.ndarray]] = []
+    ref: dict[str, list[np.ndarray]] = {"D": [], "E": []}
+    arees: list[int] = []
+    for k in range(cos.shape[0]):
+        lab, n = ndimage.label(cos[k])
+        mides = np.bincount(lab.ravel())[1:] if n else np.zeros(0, int)
+        grans = [lab == (c + 1) for c in np.argsort(mides)[::-1][:2] if mides[c] >= amin]
+        per_tall.append(grans)
+        if len(grans) == 2:
+            xa, xb = _x_ras(aff, grans[0]), _x_ras(aff, grans[1])
+            d_, e_ = (xa, xb) if xa[0] > xb[0] else (xb, xa)
+            ref["D"].append(d_)
+            ref["E"].append(e_)
+            arees += [int(grans[0].sum()), int(grans[1].sum())]
+    ref_m = {lat: np.median(v, axis=0) for lat, v in ref.items() if v}
+    area_m = float(np.median(arees)) if arees else None
+
+    sortida: list[Any] = []
+    for grans in per_tall:
+        if not grans:
+            sortida.append("SENSE_COS")
+        elif len(grans) == 2:
+            xa, xb = _x_ras(aff, grans[0])[0], _x_ras(aff, grans[1])[0]
+            sortida.append(dict(zip(("D", "E") if xa > xb else ("E", "D"), grans)))
+        elif not ref_m or area_m is None or grans[0].sum() > 1.5 * area_m:
+            sortida.append("LATERALITAT_INCERTA")
+        else:
+            c = _x_ras(aff, grans[0])
+            dist = {lat: float(np.linalg.norm(c - r)) for lat, r in ref_m.items()}
+            sep = float(np.linalg.norm(ref_m["D"] - ref_m["E"]))
+            lat = min(dist, key=dist.get)
+            sortida.append({lat: grans[0]} if dist[lat] < sep / 3 else "LATERALITAT_INCERTA")
+    return sortida
+
+
 class CompartmentSegmenter:
     """``Segmenter`` clàssic per compartiments de cuixa (vegeu el docstring del mòdul)."""
 
@@ -245,41 +309,44 @@ class CompartmentSegmenter:
         cos = body_mask(d)
         finite = np.isfinite(d)
 
-        out = {(c, lat): np.zeros(d.shape, dtype=bool) for c in COMPARTIMENTS_CUIXA for lat in ("D", "E")}
+        out = {(c, lat): np.zeros(d.shape, dtype=bool) for c in COMPARTIMENTS_CUIXA for lat in _COSTATS}
         femur_all = np.zeros(d.shape, dtype=bool)
-        talls_sense: dict[int, str] = {}
+        omissio: dict[str, dict[int, str]] = {"D": {}, "E": {}}  # costat → {tall: motiu}
+        resum: dict[int, str] = {}  # talls_sense_segmentacio (codis compatibles amb la UI)
         f_am = float(p["frontera_anterior_medial_graus"])
         f_mp = float(p["frontera_medial_posterior_graus"])
         f_pa = float(p["frontera_posterior_anterior_graus"])
-        for k in range(d.shape[0]):
-            lab, n = ndimage.label(cos[k])
-            if n == 0:
-                talls_sense[k] = "SENSE_COS"
+
+        for k, costats in enumerate(_assigna_costats(cos, aff, area_px, p)):
+            if isinstance(costats, str):  # cap cuixa assignable en aquest tall
+                omissio["D"][k] = omissio["E"][k] = costats
+                resum[k] = "SENSE_COS" if costats == "SENSE_COS" else "UNA_SOLA_CUIXA"
                 continue
-            mides = np.bincount(lab.ravel())[1:]
-            grans = [c + 1 for c in np.argsort(mides)[::-1][:2] if mides[c] * area_px >= float(p["area_min_cuixa_mm2"])]
-            if len(grans) < 2:
-                talls_sense[k] = "UNA_SOLA_CUIXA"
-                continue
-            xs = []
-            for c in grans:
-                j, i = np.argwhere(lab == c).mean(axis=0)
-                xs.append(float(aff[0, 0] * i + aff[0, 1] * j))
-            costats = dict(zip(grans, ("D", "E") if xs[0] > xs[1] else ("E", "D")))
-            for c, lat in costats.items():
-                cuixa = (lab == c) & finite[k]
+            if len(costats) == 1:
+                absent = "E" if "D" in costats else "D"
+                omissio[absent][k] = "COSTAT_ABSENT"
+                resum[k] = "UNA_SOLA_CUIXA"
+            for lat, comp_mask in costats.items():
+                cuixa = comp_mask & finite[k]
                 vals = d[k][cuixa]
                 if vals.size < 10 or vals.min() == vals.max():
-                    talls_sense[k] = "CUIXA_SENSE_CONTRAST"
+                    omissio[lat][k] = "CUIXA_SENSE_CONTRAST"
+                    resum.setdefault(k, "CUIXA_SENSE_CONTRAST")
                     continue
                 thr = float(threshold_otsu(vals))
+                if min((vals > thr).mean(), (vals <= thr).mean()) < float(p["fraccio_min_classe_contrast"]):
+                    omissio[lat][k] = "CUIXA_SENSE_CONTRAST"  # només la vora: no hi ha greix i múscul
+                    resum.setdefault(k, "CUIXA_SENSE_CONTRAST")
+                    continue
                 fem = _femur(d[k], cuixa, thr, area_px, p, px_mm)
                 if fem is None:
-                    talls_sense[k] = "SENSE_FEMUR"
+                    omissio[lat][k] = "SENSE_FEMUR"
+                    resum.setdefault(k, "SENSE_FEMUR")
                     continue
                 res = _envolupant(d[k], cuixa, fem, thr, pla, 1.0 if lat == "D" else -1.0, p)
                 if res is None:
-                    talls_sense[k] = "SENSE_ENVOLUPANT"
+                    omissio[lat][k] = "SENSE_ENVOLUPANT"
+                    resum.setdefault(k, "SENSE_ENVOLUPANT")
                     continue
                 env, phi = res
                 femur_all[k] |= fem
@@ -300,11 +367,14 @@ class CompartmentSegmenter:
                 confianca=None, dice_plecs=None, revisio_requerida=True, sequencia_base=vol.series.sequence,
             )
         if not any(m.data.any() for m in masks.values()):
-            raise SegmentationError("SENSE_COMPARTIMENTS", f"cap tall segmentable: {sorted(set(talls_sense.values()))}")
+            motius = sorted(set(omissio["D"].values()) | set(omissio["E"].values()))
+            raise SegmentationError("SENSE_COMPARTIMENTS", f"cap tall segmentable: {motius}")
 
         refs = referencies_automatiques(vol, masks, context.get("params_referencies"))
         femur_all.flags.writeable = False
         refs["femur"] = femur_all
         origen = {k: "automatica" for k in refs}
+        omissions = {rid: dict(sorted(omissio[m.muscle.lateralitat].items())) for rid, m in masks.items()}
         return SegmentationResult(masks=masks, referencies=refs, landmarks=Landmarks(),
-                                  origen_referencies=origen, talls_sense_segmentacio=talls_sense)
+                                  origen_referencies=origen, talls_sense_segmentacio=dict(sorted(resum.items())),
+                                  omissions=omissions, geometry=vol.geometry)
