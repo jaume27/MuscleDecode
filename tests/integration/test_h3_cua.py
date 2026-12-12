@@ -134,7 +134,8 @@ def test_cadena_h3_completa_sobre_fantoma() -> None:
 
     #      Torna a `proposada` i se substitueix el text de les troballes que han canviat.
     revisio.reopen_after_recompute(ID_CORREGIT, USUARI)
-    canviades = sorted(fid for fid, f in noves.items() if f.afirmacio != sessio.findings[fid].afirmacio)
+    # JR-12: l'evidència també pot canviar quan el text arrodonit es conserva.
+    canviades = sorted(fid for fid, f in noves.items() if f != sessio.findings[fid])
     assert ID_CORREGIT in canviades
     for fid in canviades:
         # Cap troballa ja decidida no pot quedar amb un valor antic (per això es corregeix primer).
