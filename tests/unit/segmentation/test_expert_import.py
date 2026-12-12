@@ -219,8 +219,20 @@ def test_volum_no_3d():
     assert _codi(e) == "VOLUM_INVALID"
 
 
-def test_referencies_sense_cap_es_un_resultat_valid():
-    assert _segment(refs=False).referencies == {}
+def test_sense_referencies_al_context_es_deriven_de_la_imatge():
+    r = _segment(refs=False)
+    assert set(r.referencies) == {"cos", "fons", "greix_subcutani"}
+    assert set(r.origen_referencies.values()) == {"automatica"}
+
+
+def test_referencies_lliurades_es_respecten_i_les_que_falten_es_deriven():
+    _, _, ver = _fantoma()
+    r = _segment(refs={"femur": ver["referencies"]["femur"]})
+    assert r.origen_referencies == {"femur": "context", "cos": "automatica", "fons": "automatica",
+                                    "greix_subcutani": "automatica"}
+    r = _segment()
+    assert set(r.origen_referencies.values()) == {"context"}
+    assert np.array_equal(r.referencies["greix_subcutani"], ver["referencies"]["greix_subcutani"])
 
 
 # --- capes (7.1) -----------------------------------------------------------------------------

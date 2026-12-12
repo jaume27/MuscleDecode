@@ -3,6 +3,25 @@
 > Rol **R2 · Preprocessament, QC i segmentació** (Pol). Secció **9.2** del document mestre i tasca 4 de **11.1** («un primer `Segmenter`, pot ser `ExpertImportSegmenter` amb les màscares del fantoma»).
 > Només dades sintètiques (fantoma de R3). Res s'escriu al disc.
 
+## 0. Referències automàtiques (PO-2)
+
+Tot segmentador lliura `referencies["greix_subcutani"]` i `["fons"]` (H1 de `docs/tasques_equip.md`), que necessita Ĩ (5.6). Si el segmentador no les porta, les calcula `referencies_automatiques(vol, masks)` (`segmentation/references.py`):
+
+| Referència | Mètode | Paràmetres |
+|---|---|---|
+| `cos` | `body_mask`: Otsu + omplert de forats per tall (5.4) | — |
+| `fons` | Fora del cos dilatat; només vòxels finits | `marge_cos_px = 3` (PROPOSTA, el mateix que el QC) |
+| `greix_subcutani` | Per tall i per cuixa: dins el cos, **fora de l'envolupant convexa de les màscares musculars** i per sobre de l'Otsu del cos del tall; erosió en pla | `erosio_greix_px = 1` (PROPOSTA, analogia amb 5.8), `min_voxels_tall = 20` (PROPOSTA) |
+
+- **Talls sense màscares musculars:** no tenen envolupant, i la referència hi queda buida (Ĩ hi serà NaN). Mai s'inventa.
+- **Traçabilitat:** `SegmentationResult.origen_referencies` diu de cada referència si és `"context"` (lliurada) o `"automatica"`.
+- **Validació amb el fantoma**, sense biaix i amb biaix lineal i radial del 30 %:
+  - ≥ 99 % dels vòxels trobats són greix pur (sense l'erosió, en surt un 97 %: el volum parcial de la pell);
+  - es cobreix ≥ 80 % del greix subcutani estricte;
+  - la mediana per tall coincideix amb la de la veritat dins de l'1 %;
+  - el fons és fons en ≥ 99 % dels vòxels.
+- **Limitació:** al fantoma, el greix intermuscular té el mateix senyal que el subcutani i no hi ha fàscia. La part que queda fora de l'envolupant també es compta. Per a Ĩ no hi ha diferència (és el mateix teixit), però en imatges reals cal comprovar-ho.
+
 ## 1. Visió general i objectiu
 
 La segmentació produeix **una màscara per múscul i costat** a la graella del volum. Totes les mesures (greix T1, PDFF) es fan dins d'aquestes màscares. Aquesta branca afegeix:
@@ -54,7 +73,9 @@ muscledecode/processing/preproc/landmarks.py        Landmarks (9.2), sense càlc
 muscledecode/processing/segmentation/
   base.py             SegmentationResult, Segmenter (Protocol), SegmentationError
   expert_import.py    ExpertImportSegmenter
-tests/unit/segmentation/test_expert_import.py        22 tests
+tests/unit/segmentation/test_expert_import.py        23 tests
+tests/unit/segmentation/test_references.py           12 tests (PO-2)
+muscledecode/processing/segmentation/references.py   referencies_automatiques (PO-2)
 tests/unit/processing/test_r2_safety.py              + la segmentació sota l'audit hook
 tests/unit/processing/r2_helpers.py                  sense tornada a la còpia provisional dels tipus (P1)
 ```
