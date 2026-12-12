@@ -93,6 +93,19 @@ class AjustT1:
     regions: tuple[str, ...]
     i_greix: int                    # índex del component de greix dins gmm
     variancia_comuna: bool = False
+    # K=1 és la referència del BIC lliure. K=3 només és descriptiu.
+    convergit_k1: bool = True
+    convergit_k3: bool = True
+
+    @property
+    def k_fallits(self) -> tuple[int, ...]:
+        return tuple(k for k, ok in enumerate(
+            (self.convergit_k1, self.gmm.convergit, self.convergit_k3), start=1) if not ok)
+
+    @property
+    def k_bloquejants(self) -> tuple[int, ...]:
+        necessaris = (2,) if self.ancorat else (1, 2)
+        return tuple(k for k in self.k_fallits if k in necessaris)
 
     @property
     def i_muscul(self) -> int:
@@ -109,14 +122,18 @@ class AjustT1:
     @property
     def unimodal(self) -> bool:
         """El BIC prefereix 1 component (només té sentit sense ancoratge)."""
-        return (not self.ancorat) and self.bic[1] <= self.bic[2]
+        return not self.k_bloquejants and not self.ancorat and self.bic[1] <= self.bic[2]
 
     @property
-    def components_bic(self) -> int:
-        return min(self.bic, key=self.bic.get)
+    def components_bic(self) -> Optional[int]:
+        if self.k_bloquejants:
+            return None
+        return min((k for k in self.bic if k not in self.k_fallits), key=self.bic.get, default=None)
 
     def prob_greix(self, x: np.ndarray) -> np.ndarray:
         """P(greix | Ĩ) amb la regla monòtona (vegeu el docstring del mòdul)."""
+        if self.k_bloquejants:
+            raise ValueError(f"GMM sense convergència per a K={self.k_bloquejants}")
         x = np.asarray(x, dtype=np.float64)
         p = self.gmm.posteriors(x.ravel())[:, self.i_greix].reshape(x.shape)
         if self.mu_muscul < self.mu_greix:
@@ -129,7 +146,8 @@ class AjustT1:
                 "n_regions": len(self.regions),
                 "mu_muscul": self.mu_muscul, "mu_greix": self.mu_greix,
                 "sd_muscul": self.gmm.desviacions[self.i_muscul], "sd_greix": self.gmm.desviacions[self.i_greix],
-                "pes_greix": self.gmm.pesos[self.i_greix], "bic": dict(self.bic),
+                "pes_greix": self.gmm.pesos[self.i_greix], "bic": {k: v for k, v in self.bic.items() if k not in self.k_fallits},
+                "k_sense_convergencia": list(self.k_fallits), "n_bins": self.gmm.n_bins,
                 "components_bic": self.components_bic, "convergit": self.gmm.convergit,
                 "iteracions": self.gmm.iteracions, "n_voxels": self.gmm.n}
 
@@ -234,7 +252,8 @@ def ajusta_gmm_t1(valors: np.ndarray, *, abast: str = "muscul", ancorar_greix: b
         g1 = ajusta_gmm1d(x, 1)
         g3 = ajusta_gmm1d(x, 3, variancia_comuna=vc)
     return AjustT1(gmm=g2, bic={1: g1.bic, 2: g2.bic, 3: g3.bic}, abast=abast,
-                   ancorat=ancorar_greix, regions=tuple(regions), i_greix=i_greix, variancia_comuna=vc)
+                   ancorat=ancorar_greix, regions=tuple(regions), i_greix=i_greix, variancia_comuna=vc,
+                   convergit_k1=g1.convergit, convergit_k3=g3.convergit)
 
 
 def _midgrey(rel: np.ndarray, talls: np.ndarray, spacing_xy: tuple[float, float], radi_mm: float,
@@ -347,6 +366,14 @@ def fat_t1(rel: ImageVolume, mask: MuscleMask, metode: Metode = "gmm2", *,
         else:
             aj = ajust
         params["gmm"] = aj.resum()
+        if aj.k_bloquejants:
+            # QC del càlcul. El catàleg compartit encara no inclou un codi específic de GMM.
+            params["incidencia_calcul"] = "GMM_NO_CONVERGENT"
+            components = ", ".join(f"K={k}" for k in aj.k_bloquejants)
+            return ResultatGreixT1(rid, _no_avaluable(
+                MotiuNoAvaluable.QC_ARTEFACTE,
+                f"La GMM no ha convergit ({components}). No es pot quantificar el greix T1.",
+                params), ajust=aj)
         if aj.unimodal:
             return ResultatGreixT1(rid, _no_avaluable(
                 MotiuNoAvaluable.DISTRIBUCIO_UNIMODAL,
@@ -442,7 +469,7 @@ def fat_t1_tots(rel: ImageVolume, masks: Mapping[str, MuscleMask], metode: Metod
         for rid, mk in masks.items():
             if mk.estat != "ok":
                 continue
-            v = np.asarray(rel.data, dtype=np.float64)[np.asarray(mk.data, dtype=bool)]
+            v = np.asarray(rel.data)[np.asarray(mk.data, dtype=bool)]
             v = v[np.isfinite(v)]
             if v.size >= min_voxels:
                 trossos.append(v)

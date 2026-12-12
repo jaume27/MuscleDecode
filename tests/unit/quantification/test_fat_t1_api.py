@@ -246,8 +246,13 @@ def test_muscul_sa_sense_ancoratge_no_forca_una_classe_de_greix():
     m[0, 10:50, 10:50] = True
     d[0, 10:50, 10:50] = np.random.default_rng(0).normal(0.3, 0.03, (40, 40))
     r = fat_t1(volum(d), mascara(m), focus_min_mm2=0.0)
-    _comprova_na(r, MotiuNoAvaluable.DISTRIBUCIO_UNIMODAL)
-    assert r.ajust is not None and r.ajust.unimodal
+    # La llavor 0 arriba al límit d'iteracions. El BIC de K=2 no és interpretable.
+    _comprova_na(r, MotiuNoAvaluable.QC_ARTEFACTE)
+    assert r.ajust.k_bloquejants == (2,) and not r.ajust.unimodal
+    # Amb senyal constant l'ajust sí que convergeix i el BIC prefereix K=1.
+    constant = fat_t1(volum(np.full_like(d, 0.3)), mascara(m), focus_min_mm2=0.0)
+    _comprova_na(constant, MotiuNoAvaluable.DISTRIBUCIO_UNIMODAL)
+    assert constant.ajust.gmm.convergit and constant.ajust.unimodal
     ra = fat_t1(volum(d), mascara(m), focus_min_mm2=0.0, ancorar_greix=True)
     assert ra.avaluable and ra.mesures["fraccio_area_greix_t1"].valor < 0.5
 

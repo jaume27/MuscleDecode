@@ -74,6 +74,12 @@ Opcions de la GMM (decisió de l'equip: implementar-les totes i comparar):
 5. **El contorn pesa més que el mètode.** Dilatar la màscara 1 píxel cap al greix intermuscular afegeix ~+17 punts; 2 píxels, ~+30. Erosionar 1 píxel dona ~4 punts d'error mitjà, sobretot als músculs amb greix perifèric. La qualitat de la segmentació (R2) és crítica. Per a Dixon, la secció 5.8 ja preveu erosionar 1 vòxel; per a T1 no hi ha res decidit.
 6. **El biaix en pla sense N4** afegeix poc error amb la configuració recomanada (màxim ~5 punts), perquè Ĩ ja treu el biaix constant de cada tall. Quan el Pol tingui N4, cal tornar-ho a mesurar.
 
+## Convergència (JA-10)
+
+Si falla K=2, les tres mesures dependents queden `no_avaluable`, sense mapa ni fraccions per tall. Això també afecta el mètode lineal quan estima la mitjana muscular amb la GMM. Sense ancoratge, K=1 ha de convergir per poder comparar els BIC. Una fallada de K=3 només exclou el seu BIC del resum.
+
+El model compartit encara no té un codi específic per a la no convergència. Provisionalment es fa servir `QC_ARTEFACTE` amb `parametres["incidencia_calcul"] = "GMM_NO_CONVERGENT"` i la llista de K afectats a `parametres["gmm"]["k_sense_convergencia"]`. És una incidència del càlcul i no implica cap artefacte a la imatge. Cal acordar el codi definitiu amb R4.
+
 ## Decisions declarades (detalls d'implementació)
 
 - GMM 1D pròpia (`gmm1d.py`), perquè scikit-learn no pot fixar una mitjana. Els tests la comparen amb scikit-learn.
@@ -102,4 +108,4 @@ Opcions de la GMM (decisió de l'equip: implementar-les totes i comparar):
 
 ## Tests
 
-`tests/unit/quantification/` (167 tests): `test_gmm1d.py` (EM, scikit-learn, BIC, mitjana fixa, variància comuna), `test_fat_t1_api.py` (contracte, validació, `no_avaluable`, immutabilitat), `test_fat_t1_metodes.py` (resultats exactes a mà, MidGrey, focus), `test_fat_t1_fantoma.py` (exactitud, patrons, gradients, errors de contorn), `test_fat_t1_seguretat.py` (no escriu ni obre la xarxa), `test_integracio_r2_r3.py` (fusió i QC del Pol + greix T1).
+`tests/unit/quantification/`: `test_gmm1d.py` (EM, scikit-learn, BIC, mitjana fixa, variància comuna), `test_fat_t1_api.py` (contracte, validació, `no_avaluable`, immutabilitat), `test_fat_t1_metodes.py` (resultats exactes a mà, MidGrey, focus), `test_fat_t1_fantoma.py` (exactitud, patrons, gradients, errors de contorn), `test_fat_t1_seguretat.py` (no escriu ni obre la xarxa), `test_integracio_r2_r3.py` (fusió i QC del Pol + greix T1).
