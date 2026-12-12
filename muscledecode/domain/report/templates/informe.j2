@@ -1,0 +1,36 @@
+{#- TODO(pendent): format provisional en text; el format final l'han de decidir els mentors. -#}
+{#- Cada frase surt de Report: aquí no s'escriu cap xifra ni cap qualificació. -#}
+INFORME DE RM MUSCULAR (MuscleDecode, ús de recerca)
+Pseudònim: {{ informe.capcalera.id_pseudonim }} | Ruta: {{ informe.capcalera.ruta }} | Esquema: {{ informe.capcalera.esquema }} | Configuració: {{ informe.capcalera.config_sha256 }}
+{% for seccio in seccions %}
+
+{{ titols[seccio] | upper }}
+{% set frases = informe.seccions[seccio] %}
+{% if seccio == "troballes" %}
+{% for grup, titol in [("observacio", "Observacions"), ("mesura", "Mesures")] %}
+{% set g = frases | selectattr("tipus", "equalto", grup) | list %}
+{% if g %}
+{{ titol }}:
+{% for f in g %}
+- {{ f.text }}
+{% endfor %}
+{% endif %}
+{% endfor %}
+{% elif seccio == "patrons" %}
+{% for grup, titol in [("context", "Context (signes publicats)"), ("hipotesi", "Hipòtesis exploratòries (Motor 2)")] %}
+{% set g = frases | selectattr("tipus", "equalto", grup) | list %}
+{% if g %}
+{{ titol }}:
+{% for f in g %}
+- {{ f.text }}
+{% endfor %}
+{% endif %}
+{% endfor %}
+{% else %}
+{% for f in frases %}
+- {{ f.text }}
+{% endfor %}
+{% endif %}
+{% endfor %}
+
+Informe generat de forma determinista a partir de les troballes revisades pel metge.
