@@ -96,19 +96,88 @@ def test_signes_com_a_concordanca():
     assert any("catàleg de signes i patrons és incomplet" in x.text for x in r.seccions["patrons"])
 
 
-def test_troballa_corregida_i_marcada_no_avaluable():
+def test_marcada_no_avaluable_va_a_limitacions():
     def decide(f):
-        if f.id == FAT:
-            return ReviewDecision(f.id, "corregir", correccio={"poligon": [[0, 0], [1, 1], [2, 0]]})
         if f.id == "regions[cuixa.sartori.D].mesures.volum":
             return ReviewDecision(f.id, "no_avaluable", motiu="artefacte")
         return ReviewDecision(f.id, "acceptar")
     _, _, r = _report(decide=decide)
-    s = next(x for x in r.seccions["troballes"] if x.camp == FAT)
-    assert s.text.endswith("corregit a la revisió.")
     assert any(x.camp == "regions[cuixa.sartori.D].mesures.volum" and "marcat com a no avaluable" in x.text
                for x in r.seccions["limitacions"])
     assert not any(x.camp == "regions[cuixa.sartori.D].mesures.volum" for x in r.seccions["troballes"])
+
+
+def test_correccio_sense_recalcul_no_tanca_l_informe():
+    """D14: mentre no s'ha recalculat, el fingerprint té el valor antic; l'informe no es pot tancar."""
+    fp = rx.fingerprint_b()
+    sm = rx.reviewed(fp, decide=lambda f: ReviewDecision(f.id, "corregir", correccio={"poligon": [[0, 0], [1, 1], [2, 0]]})
+                     if f.id == FAT else ReviewDecision(f.id, "acceptar"))
+    assert not sm.can_close_report() and [f.id for f in sm.pending()] == [FAT]
+    with pytest.raises(ReportNotReadyError, match="sense recalcular"):
+        build_report(fp, sm.findings.values())
+
+
+def test_correccio_recalculada_i_reacceptada():
+    fp = rx.fingerprint_b()
+    sm = rx.reviewed(fp, decide=lambda f: ReviewDecision(f.id, "corregir", correccio={"poligon": [[0, 0], [1, 1], [2, 0]]})
+                     if f.id == FAT else ReviewDecision(f.id, "acceptar"))
+    sm.reopen_after_recompute(FAT, "metge1")  # app ha recalculat i revalidat el fingerprint
+    sm.apply(ReviewDecision(FAT, "acceptar"), "metge1")
+    assert sm.can_close_report()
+    r = build_report(fp, sm.findings.values())
+    assert any(x.camp == FAT for x in r.seccions["troballes"])
+    assert [(e.abans, e.despres) for e in sm.audit if e.finding_id == FAT] == [
+        ("proposada", "corregida"), ("corregida", "proposada"), ("proposada", "acceptada")]
+
+
+def test_troballa_sense_revisar_no_s_omet_en_silenci():
+    fp, sm, _ = _report()
+    fs = [f for f in sm.findings.values() if f.id != FAT]
+    with pytest.raises(ReportNotReadyError, match="sense revisar"):
+        build_report(fp, fs)
+
+
+def test_troballa_d_un_fingerprint_anterior_es_rebutja():
+    fp_amb_signes, sm, _ = _report()
+    fp_sense = rx.fingerprint_b(with_signs=False)
+    with pytest.raises(ReportNotReadyError, match="ja no proposa"):
+        build_report(fp_sense, sm.findings.values())
+
+
+def _fp_amb_dues_asimetries():
+    from r4_fp_fixtures import build_kwargs, fat, region
+    from muscledecode.processing.fingerprint import build_fingerprint
+    regions = [region("sartori", "D", 10, mesures={"fraccio_area_greix_t1": fat(20.0)}),
+               region("sartori", "E", 11, mesures={"fraccio_area_greix_t1": fat(30.0)}),
+               region("gracil", "D", 12, mesures={"fraccio_area_greix_t1": fat(40.0)}),
+               region("gracil", "E", 13, mesures={"fraccio_area_greix_t1": fat(20.0)})]
+    fp = build_fingerprint(**build_kwargs(regions=regions))
+    assert len(fp["troballes_atipiques"]) == 2
+    return fp
+
+
+def test_id_de_troballa_atipica_estable_si_la_llista_canvia_d_ordre():
+    fp = _fp_amb_dues_asimetries()
+    rebutjar = lambda f: ReviewDecision(f.id, "rebutjar" if f.id.startswith("atipica:") and "sartori" in f.id else "acceptar")
+    sm = rx.reviewed(fp, decide=rebutjar)
+    reordenat = copy.deepcopy(fp)
+    reordenat["troballes_atipiques"].reverse()  # p. ex. després d'un recàlcul
+    for doc in (fp, reordenat):
+        r = build_report(doc, sm.findings.values())
+        [s] = [x for x in r.seccions["troballes"] if x.camp.startswith("troballes_atipiques[")]
+        assert all("gracil" in c for c in resolve_camp(doc, s.camp)["camps_suport"])  # l'acceptada, mai la rebutjada
+
+
+def test_hipotesi_marcada_no_avaluable_sense_frase_contradictoria():
+    scores = [DiseaseScore("FICTICIA_1", 75.0, 0.5, ["a"], [], [], abstencio=False)]
+    sug = [Suggestion("Perfils ficticis", [], scores)]
+    fp = rx.fingerprint_b(with_signs=False)
+    _, _, r = _report(fp, decide=lambda f: ReviewDecision(f.id, "no_avaluable", motiu="x") if f.origen == "motor2"
+                      else ReviewDecision(f.id, "acceptar"), suggestions=sug)
+    textos = [s.text for s in r.seccions["patrons"]]
+    assert textos[0].startswith("Hipòtesi FICTICIA_1: marcada com a no avaluable")
+    assert not any(t.startswith("Cap patró revisat") for t in textos)
+    assert not any("rànquing exploratori" in t for t in textos)
 
 
 def test_observacio_i_mesura_separades():

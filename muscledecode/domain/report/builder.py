@@ -3,14 +3,17 @@
 ``build_report(fp, findings)`` falla en tancat:
 
 - el fingerprint ha de passar ``validate_fingerprint`` (si no, no hi ha informe);
-- **D16**: cap troballa pot ser ``proposada`` (``ReportNotReadyError``);
-- cada troballa ha d'apuntar a un camp que existeix;
+- **D16**: cap troballa pot ser ``proposada`` ni ``corregida`` (``ReportNotReadyError``): una
+  troballa ``corregida`` espera el recàlcul (D14) i el fingerprint encara té el valor antic;
+- les troballes revisades han de ser **exactament** les que el fingerprint actual proposa
+  (``findings_from_fingerprint``): una que falta no s'ha revisat i una que sobra és d'un fingerprint
+  anterior. Totes dues donen ``ReportNotReadyError``; mai s'ometen en silenci;
 - l'informe resultant ha de complir el contracte (``check_report``).
 
 Ordre del contracte [PS 4.3]: primer ``capacitats`` i ``qc`` (tècnica i limitacions), després les
 troballes, els patrons i totes les limitacions. Les troballes ``rebutjada`` no surten; les
-``no_avaluable`` van a limitacions; les ``corregida`` surten amb el valor actual del fingerprint i
-la marca «corregit a la revisió» (``app`` ha d'haver actualitzat el fingerprint, D14).
+``no_avaluable`` van a limitacions. Després d'una correcció i del recàlcul, la troballa torna a
+``proposada`` i el metge l'accepta amb el valor nou; la correcció queda a l'auditoria.
 
 Les frases es **regeneren** des del fingerprint (no es copia ``Finding.afirmacio``), excepte les
 del Motor 2, que no tenen camp al fingerprint. Sortida idèntica per a la mateixa entrada.
@@ -26,7 +29,7 @@ from muscledecode.model.validate import validate_fingerprint
 
 from . import phrasing as ph
 from .contract import CAMP_PLANTILLA, MOTOR2_CAMP, SECTIONS, Report, ReportContractError, ReportSentence, check_report, resolve_camp
-from .findings import evidence_of
+from .findings import atypical_id, evidence_of, findings_from_fingerprint
 from .templates_io import template_exists
 
 __all__ = ["build_report", "ReportNotReadyError", "CAPABILITY_NAMES"]
@@ -35,16 +38,12 @@ CAPABILITY_NAMES = ph.CAPABILITY_NAMES
 
 
 class ReportNotReadyError(ValueError):
-    """Hi ha troballes pendents de revisió (``proposada``): no es pot tancar l'informe."""
+    """La revisió no està completa (pendents, correccions sense recalcular o troballes desfasades)."""
 
 
 def _S(text: str, camp: str, tipus: str, id_regio: Optional[str] = None, evidencia=(), finding_id=None) -> ReportSentence:
     return ReportSentence(text=text, id_regio=id_regio, camp=camp, evidencia=tuple(evidencia), tipus=tipus,  # type: ignore[arg-type]
                           finding_id=finding_id)
-
-
-def _corrected(text: str, f: Finding) -> str:
-    return text[:-1] + ", corregit a la revisió." if f.estat == "corregida" else text
 
 
 def _tecnica(fp: Mapping[str, Any]) -> list[ReportSentence]:
@@ -118,7 +117,7 @@ def _region_sentence(fp, f: Finding, regions) -> tuple[ReportSentence, list[Repo
     else:
         text = ph.measure_sentence(rid, clau, entry)
         tipus = "mesura"
-    return _S(_corrected(text, f), camp, tipus, rid, ev, f.id), deps
+    return _S(text, camp, tipus, rid, ev, f.id), deps
 
 
 def build_report(fp: dict, findings: Iterable[Finding], template: str = "informe.j2") -> Report:
@@ -135,9 +134,25 @@ def build_report(fp: dict, findings: Iterable[Finding], template: str = "informe
     pend = sorted(f.id for f in findings if f.estat == "proposada")
     if pend:
         raise ReportNotReadyError(f"hi ha {len(pend)} troballes pendents de revisió: {pend}")
+    corr = sorted(f.id for f in findings if f.estat == "corregida")
+    if corr:
+        raise ReportNotReadyError(f"hi ha {len(corr)} correccions sense recalcular (D14): {corr}")
+    expected = {f.id for f in findings_from_fingerprint(fp)}
+    given = {f.id for f in findings if not MOTOR2_CAMP.match(f.camps_suport[0])}
+    if expected - given:
+        raise ReportNotReadyError(f"troballes del fingerprint sense revisar: {sorted(expected - given)}")
+    if given - expected:
+        raise ReportNotReadyError(f"troballes que el fingerprint actual ja no proposa (cal tornar-les a generar): "
+                                  f"{sorted(given - expected)}")
+    # Camí actual de cada troballa atípica (la posició a la llista pot haver canviat).
+    atypical_camp = {atypical_id(t): f"troballes_atipiques[{i}]" for i, t in enumerate(fp.get("troballes_atipiques") or [])}
+
+    def camp_of(f: Finding) -> str:
+        return atypical_camp.get(f.id, f.camps_suport[0])
+
     errors = []
     for f in findings:
-        if not MOTOR2_CAMP.match(f.camps_suport[0]):
+        if not MOTOR2_CAMP.match(f.camps_suport[0]) and f.id not in atypical_camp:
             try:
                 resolve_camp(fp, f.camps_suport[0])
             except KeyError:
@@ -151,7 +166,7 @@ def build_report(fp: dict, findings: Iterable[Finding], template: str = "informe
     def key(f: Finding):
         return (order.get(f.id_regio, len(order)) if f.id_regio else len(order), f.id)
 
-    shown = sorted((f for f in findings if f.estat in ("acceptada", "corregida")), key=key)
+    shown = sorted((f for f in findings if f.estat == "acceptada"), key=key)
     marked_na = sorted((f for f in findings if f.estat == "no_avaluable"), key=key)
 
     troballes: list[ReportSentence] = []
@@ -159,7 +174,7 @@ def build_report(fp: dict, findings: Iterable[Finding], template: str = "informe
     hipotesis: list[ReportSentence] = []
     deps: list[ReportSentence] = []
     for f in shown:
-        camp = f.camps_suport[0]
+        camp = camp_of(f)
         if camp.startswith("regions["):
             s, d = _region_sentence(fp, f, regions)
             troballes.append(s)
@@ -167,18 +182,22 @@ def build_report(fp: dict, findings: Iterable[Finding], template: str = "informe
         elif camp.startswith("troballes_atipiques["):
             t = resolve_camp(fp, camp)
             ev = evidence_of(regions[f.id_regio]) if f.id_regio in regions else []
-            troballes.append(_S(_corrected(ph.atypical_sentence(t), f), camp, "observacio", f.id_regio, ev, f.id))
+            troballes.append(_S(ph.atypical_sentence(t), camp, "observacio", f.id_regio, ev, f.id))
         elif camp.startswith("signes["):
-            context.append(_S(_corrected(ph.sign_sentence(resolve_camp(fp, camp)), f), camp, "context", None, (), f.id))
+            context.append(_S(ph.sign_sentence(resolve_camp(fp, camp)), camp, "context", None, (), f.id))
         elif MOTOR2_CAMP.match(camp):
-            hipotesis.append(_S(_corrected(f.afirmacio, f), camp, "hipotesi", None, (), f.id))
+            hipotesis.append(_S(f.afirmacio, camp, "hipotesi", None, (), f.id))
         else:
             raise ReportContractError([f"{f.id}: camp {camp!r} sense secció a l'informe"])
     if not troballes:
         troballes.append(_S("No hi ha cap troballa acceptada a la revisió.", CAMP_PLANTILLA, "observacio"))
 
+    scored = bool(hipotesis)
+    hipotesis.extend(_S(f"Hipòtesi {f.camps_suport[0][7:-1]}: marcada com a no avaluable a la revisió.",
+                        f.camps_suport[0], "hipotesi", None, (), f.id)
+                     for f in marked_na if MOTOR2_CAMP.match(f.camps_suport[0]))
     patrons = context + hipotesis
-    if hipotesis:
+    if scored:
         patrons.append(_S("Les compatibilitats són un rànquing exploratori i no una probabilitat diagnòstica.",
                           CAMP_PLANTILLA, "context"))
     if not patrons:
@@ -193,11 +212,9 @@ def build_report(fp: dict, findings: Iterable[Finding], template: str = "informe
         limitacions.append(_S(ph.not_evaluable_sentence(item), f"no_avaluable[{i}]", "limitacio", rid, ev))
     limitacions.extend(deps)
     for f in marked_na:
-        camp = f.camps_suport[0]
+        camp = camp_of(f)
         if MOTOR2_CAMP.match(camp):
-            patrons.insert(len(context) + len(hipotesis), _S(f"Hipòtesi {camp[7:-1]}: marcada com a no avaluable a la revisió.",
-                                                             camp, "hipotesi", None, (), f.id))
-            continue
+            continue  # ja és a «patrons»
         desc = ph.describe_camp(camp)
         ev = evidence_of(regions[f.id_regio]) if f.id_regio in regions else []
         limitacions.append(_S(f"{desc[:1].upper() + desc[1:]}: marcat com a no avaluable a la revisió.", camp, "limitacio",

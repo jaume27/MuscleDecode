@@ -10,6 +10,9 @@ marca com a no avaluable. Decisions [PROPOSTA]:
   ``suggestions`` (Motor 2 aprovat). Les hipòtesis abstingudes no són troballes.
 - El que és ``no_avaluable`` **no** és una troballa: va directament a les limitacions.
 - ``id`` = camí del camp (``regions[cuixa.sartori.D].mesures.volum``), únic i estable.
+  Excepció: una troballa atípica no té clau pròpia al JSON (és una llista), així que el seu ``id``
+  surt del contingut (``atypical_id``: tipus + ``camps_suport``) i no de la posició. Així, si un
+  recàlcul afegeix o reordena asimetries, una decisió ja presa no passa a una altra troballa.
 
 No modifica el fingerprint.
 """
@@ -22,7 +25,7 @@ from muscledecode.model.types import EvidenciaVisual, Finding, Suggestion
 
 from . import phrasing as ph
 
-__all__ = ["findings_from_fingerprint", "evidence_of", "motor2_camp"]
+__all__ = ["findings_from_fingerprint", "evidence_of", "motor2_camp", "atypical_id"]
 
 
 def evidence_of(region: Mapping[str, Any]) -> list[EvidenciaVisual]:
@@ -34,6 +37,11 @@ def evidence_of(region: Mapping[str, Any]) -> list[EvidenciaVisual]:
 
 def motor2_camp(hipotesi: str) -> str:
     return f"motor2[{hipotesi}]"
+
+
+def atypical_id(t: Mapping[str, Any]) -> str:
+    """Identificador estable d'una troballa atípica, independent de la seva posició a la llista."""
+    return f"atipica:{t['tipus']}:" + ",".join(sorted(t.get("camps_suport", [])))
 
 
 def _sign_origin(fp: Mapping[str, Any]) -> str:
@@ -71,7 +79,7 @@ def findings_from_fingerprint(fp: Mapping[str, Any], suggestions: Optional[Itera
         camp = f"troballes_atipiques[{i}]"
         rid = t.get("id_regio")
         ev = evidence_of(regions[rid]) if rid in regions else []
-        out.append(Finding(camp, rid, ph.atypical_sentence(t), [camp] + list(t.get("camps_suport", [])), ev,
+        out.append(Finding(atypical_id(t), rid, ph.atypical_sentence(t), [camp] + list(t.get("camps_suport", [])), ev,
                            _sign_origin(fp)))  # type: ignore[arg-type]
     seen: set[str] = set()
     for sug in suggestions or []:
