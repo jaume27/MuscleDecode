@@ -42,6 +42,7 @@ class FilaEstudi:
     grup: str                            # compartiment anatòmic (anterior, medial, posterior…)
     d: Costat
     e: Costat
+    trobat: bool = True                  # False: múscul esperat que el segmentador no ha trobat
 
     @property
     def diferencia_pp(self) -> Optional[float]:
@@ -56,6 +57,11 @@ class ResumEstudi:
     files: tuple[FilaEstudi, ...] = ()
     pendents: int = 0
     avisos: tuple[str, ...] = field(default_factory=tuple)
+    automatics: int = 0                  # músculs amb contorns d'un model preentrenat (MuscleMap): cal revisar-los
+
+    @property
+    def no_trobats(self) -> tuple[str, ...]:
+        return tuple(f.nom for f in self.files if not f.trobat)
 
     @property
     def mitjana(self) -> tuple[Optional[float], Optional[float]]:
@@ -104,6 +110,12 @@ def _costat_muscular(obs) -> Costat:
     return Costat(gp, grau, _val(v), None if gp is not None else _motiu(g), obs.muscle.id_regio, mg)
 
 
+def musculs_cuixa_musclemap() -> tuple[str, ...]:
+    """Músculs de cuixa que segmenta MuscleMap (taula de l'adaptador; no carrega torch)."""
+    from muscledecode.processing.segmentation.musclemap import MUSCULS_MUSCLEMAP
+    return tuple(dict.fromkeys(mus for (_a, est, mus) in MUSCULS_MUSCLEMAP.values() if est == "cuixa"))
+
+
 def _ruta(s: Session) -> Optional[str]:
     if s.regions:
         return "muscular"
@@ -122,7 +134,16 @@ def resum_estudi(s: Session) -> ResumEstudi:
             per_muscul.setdefault((m.estacio, m.muscul), {"grup": m.compartiment or ""})[m.lateralitat] = obs
         files = tuple(FilaEstudi(nom_muscul(mus), d["grup"], _costat_muscular(d.get("D")), _costat_muscular(d.get("E")))
                       for (_est, mus), d in sorted(per_muscul.items(), key=lambda kv: (kv[1]["grup"], kv[0][1])))
-        return ResumEstudi(ruta, files, len(pending_findings(s)))
+        # Músculs (dreta i esquerra junts, com les files de la taula) amb contorns d'un model preentrenat
+        automatics = len({(getattr(m.muscle, "estacio", ""), getattr(m.muscle, "muscul", rid))
+                          for rid, m in s.masks.items() if getattr(m, "font", None) == "preentrenat"})
+        if automatics:
+            # Músculs de cuixa que MuscleMap sap segmentar i no ha trobat (o s'han descartat): es diu a la taula
+            trobats = {mus for (_est, mus) in per_muscul}
+            falten = sorted((m for m in musculs_cuixa_musclemap() if m not in trobats), key=nom_muscul)
+            absent = Costat(motiu="no trobat per MuscleMap")
+            files += tuple(FilaEstudi(nom_muscul(m), "", absent, absent, trobat=False) for m in falten)
+        return ResumEstudi(ruta, files, len(pending_findings(s)), automatics=automatics)
     if ruta == "compartiments":
         from muscledecode.app.usecases.segment_thighs import ReviewCompartments
         p = s.compartiments

@@ -92,6 +92,12 @@ def test_folder_goes_straight_to_the_study_and_downloads_the_pdf(qapp, win, tmp_
     win.study.mode_heat.setChecked(True)
     win.study.table.selectRow(0)
     assert win.study.selected_row().nom == resum.files[0].nom
+    assert not resum.no_trobats and resum.automatics == 0          # contorns d'experts
+    assert "contorns d'experts" in win.study.subtitle.text()
+    # Sense la marca de revisió, el botó no valida res
+    assert win.study.reviewed_check.isVisibleTo(win.study) and not win.study.download_button.isEnabled()
+    win.study.reviewed_check.setChecked(True)
+    assert win.study.download_button.isEnabled()
     win.study.download_button.click()                              # inicials + confirmació + PDF
     _wait(qapp, win)
     assert asked and str(resum.pendents) in asked[0]
@@ -116,6 +122,10 @@ def test_compartments_study_has_no_heatmap_but_downloads(qapp, win, tmp_path):
     assert win.study.mode_heat.isEnabled() and win.study.table.rowCount() == 3       # heatmap per compartiment
     heat = mapa_greix(win.session)
     assert heat is not None and np.nanmax(heat) <= 1 and np.isfinite(heat).any()
+    assert win.study.table_title.text() == "Resultats per compartiment"
+    assert win.study.table.horizontalHeaderItem(0).text() == "Compartiment"
+    assert win.study.table.isColumnHidden(4) and win.study.table.isColumnHidden(5)      # sense grau
+    win.study.reviewed_check.setChecked(True)
     win.study.download_button.click()
     _wait(qapp, win)
     assert resum_estudi(win.session).pendents == 0 and p.last_saved is not None
@@ -129,6 +139,7 @@ def test_cancelling_the_confirmation_saves_nothing(qapp, win, tmp_path):
     win._open_ref(build_refs(None, True)[0])
     _wait(qapp, win)
     pend = resum_estudi(win.session).pendents
+    win.study.reviewed_check.setChecked(True)
     win.study.download_button.click()
     _wait(qapp, win)
     assert resum_estudi(win.session).pendents == pend > 0 and p.last_saved is None
@@ -198,3 +209,62 @@ def test_unknown_station_gets_an_automatic_thigh_interval(qapp, win, monkeypatch
     interval = ra.RunAnalysis(s, win.bus, win.presenter.config)._interval_cuixa()
     assert calls and (interval is None or 0 <= interval[0] <= interval[1] < s.fused["T1"].volume.data.shape[0])
     assert any(st["pas"] == "localitzacio_cuixa" for st in s.analisi)
+
+
+def test_sense_marca_de_revisio_no_es_valida_res(qapp, win, tmp_path):
+    p = win.presenter
+    p.ask_user = lambda: "jtv"
+    asked = []
+    p.ask_confirm = lambda q: asked.append(q) or True
+    p.ask_save_path = lambda nom: str(tmp_path / nom)
+    win._open_ref(build_refs(None, True)[0])
+    _wait(qapp, win)
+    pend = resum_estudi(win.session).pendents
+    assert pend > 0 and not win.study.download_button.isEnabled()
+    win.download_report()                                          # encara que algú el cridi directament
+    _wait(qapp, win)
+    assert not asked and resum_estudi(win.session).pendents == pend and p.last_saved is None
+
+
+def test_talls_grafica_i_barra_d_estat(qapp, win):
+    win._open_ref(build_refs(None, True)[0])
+    _wait(qapp, win)
+    v = win.study
+    assert win.stack.currentWidget() is v and win.progress.isVisibleTo(win)
+    v.viewer.set_slice(4)
+    qapp.processEvents()
+    assert v.slice_line.value() == 5                               # la gràfica marca el tall que es veu
+    assert "tall 5/" in win.viewer_status.text()                   # la barra d'estat diu el mateix tall
+    assert not v.viewer.info.isVisibleTo(v)                        # sense el número repetit sota la imatge
+    win.show_welcome()
+    assert not win.progress.isVisibleTo(win)
+
+
+def test_musculs_no_trobats_per_musclemap(qapp, win):
+    """Amb contorns de MuscleMap, els músculs de cuixa que falten surten en gris a la taula i a l'informe."""
+    import dataclasses
+    from muscledecode.app.usecases.study_summary import musculs_cuixa_musclemap
+    from muscledecode.ui.report_pdf import study_section_html
+    win._open_ref(build_refs(None, True)[0])
+    _wait(qapp, win)
+    s = win.session
+    for rid, m in list(s.masks.items()):
+        s.masks[rid] = dataclasses.replace(m, font="preentrenat")
+    resum = resum_estudi(s)
+    trobats = {f.nom for f in resum.files if f.trobat}
+    assert resum.automatics == len(trobats) and resum.no_trobats      # per múscul, no per costat
+    assert len(trobats) + len(resum.no_trobats) == len(musculs_cuixa_musclemap())
+    win.refresh_study()
+    v = win.study
+    files = [v.table.item(r, 0).text() for r in range(v.table.rowCount())]
+    assert files[-len(resum.no_trobats):] == list(resum.no_trobats)
+    assert v.table.item(v.table.rowCount() - 1, 1).text() == "no trobat"
+    assert "No ha trobat" in v.subtitle.text() and "MuscleMap no ha trobat" in v.summary.text()
+    assert "no trobat" in study_section_html(s, {})
+
+
+def test_pas_de_l_analisi_en_text_per_al_metge():
+    from muscledecode.ui.app_window import text_pas
+    assert text_pas("segmentacio", "MuscleMap, tall 3 de 8") == "Trobant els músculs · MuscleMap, tall 3 de 8"
+    assert text_pas("observacions", "en_curs") == "Mesurant el greix de cada múscul…"
+    assert text_pas("observacions", "pendent") == "Mesurant el greix de cada múscul: queda pendent"
