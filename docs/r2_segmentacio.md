@@ -103,7 +103,7 @@ print(len(r.masks), sorted(r.referencies))   # 16 ['cos', 'femur', 'fons', 'grei
 - **No hi ha segmentació automàtica.** Amb casos reals, aquest segmentador només serveix si un expert ha dibuixat els contorns abans; avui no n'hi ha cap (secció de dades del document mestre). `PretrainedSegmenter`, `AssistedSegmenter` i `CompartmentSegmenter` depenen de la pregunta **Q4** (ANTsPy offline, pesos de TotalSegmentator o MuscleMap).
 - **Màscara fora del volum:** si un contorn cau fora de la cobertura del volum, es lliura buit i amb el seu `estat`. No es descarta, i la quantificació el marca com a no avaluable (`MASCARA_INSUFICIENT`).
 - **Solapaments:** no es comprova si dos contorns experts se solapen. El pas pel veí més proper no en crea cap de nou (hi ha un test que ho comprova).
-- **No s'han fet:** `segmentation_confidence` (cal tenir mapes de probabilitat), `edit_contour` i `normalized_z` (9.2 no en fixa la fórmula). Els landmarks són sempre `None`.
+- **Confiança:** `segmentation_confidence` necessita mapes de probabilitat (PO-5). Queda pendent `normalized_z` (9.2 no en fixa la fórmula). Els landmarks són sempre `None`. `edit_contour`: vegeu PO-6.
 - **Connexió a l'app:** `app/usecases/run_analysis.py` (R1) encara porta les anotacions del fantoma amb `mask_to_geometry`. Fer-ho amb `ExpertImportSegmenter` és un canvi a la carpeta de R1, i s'ha de parlar amb el Joan.
 - **Rendiment:** 16 màscares i 5 referències a una graella de 6 × 128 × 224 en uns 8 ms.
 
@@ -164,3 +164,21 @@ El pla B no produeix mapes de probabilitat, així que les seves màscares tenen 
 - **Identificadors:** `compartiment_*` no són a `model/labels.py`. `validate_fingerprint` (`is_known_muscle`) rebutjaria aquestes regions. Cal una PR al propietari de `model/` per afegir-los, o decidir que el pla B només alimenta la revisió i no el fingerprint.
 - **Cas real:** segmentar la cuixa T1 d'un cas real s'ha de fer dins l'entorn autoritzat (EQ-5 i JO-3), no aquí.
 - **Ruta A:** pendent de Q4. Cal passar la llista de comprovació de la PO-8 abans d'integrar MuscleMap o qualsevol model preentrenat.
+
+## PO-6 · Corregir un contorn (`r2/po6-editar-contorn`)
+
+Flux 10.4: `SliceViewer` → `ReviewPresenter.editContour()` → `EditContour` (R1) → **`segmentation.edit_contour` (R2)** → quantificació (R3) → … La funció és a `muscledecode/processing/segmentation/edit.py`.
+
+```python
+from muscledecode.processing.segmentation import edit_contour, apply_contour_correction
+
+nova = edit_contour(mask, tall_index, poligon_px)            # poligon_px: (n, 2) en (fila, columna) de data[tall_index]
+nova = apply_contour_correction(mask, {3: p3, 4: p4})        # «polígon per tall» (ReviewDecision.correccio), tot o res
+```
+
+- **Sempre una màscara nova:** l'original no es toca, perquè la revisió i l'auditoria guarden totes dues. Porta `font="corregit_metge"`, `confianca=None`, `dice_plecs=None` i `revisio_requerida=False`, i conserva el múscul, l'etiqueta, la geometria i la seqüència base.
+- **El tall es substitueix** pel polígon omplert, amb la vora inclosa. Els vèrtexs poden ser fraccionaris. Un polígon buit (`(0, 2)`) esborra el múscul d'aquell tall. Si la màscara queda buida del tot, passa a `estat="no_identificable"`.
+- **Coordenades:** els vèrtexs són índexs de l'array (`fila`, `columna`). Convertir clics de pantalla a índexs (inversions radiològiques del visor) és feina de la UI.
+- **Errors** (`ContourEditError.codi`): `POLIGON_INVALID` (menys de 3 vèrtexs, forma incorrecta o no finits), `POLIGON_FORA_DEL_TALL`, `POLIGON_BUIT` (vèrtexs alineats), `TALL_FORA_DE_RANG`, `MASCARA_INVALIDA` i `CORRECCIO_BUIDA`.
+- **Sense control de solapaments:** si el polígon trepitja un altre múscul, és decisió del metge.
+- **Proves:** 16 tests (`tests/unit/segmentation/test_edit_contour.py`).
