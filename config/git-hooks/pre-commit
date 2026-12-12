@@ -1,0 +1,45 @@
+#!/bin/sh
+# MuscleDecode · hook de pre-commit (R1, MuscleDecode_Git_branques.md «Seguretat»).
+# Bloqueja que entrin al repositori imatges mèdiques, pesos de models o fitxers grans,
+# per si algú fa `git add .` sense pensar.
+#
+# Instal·lació (un cop per clon):   git config core.hooksPath config/git-hooks
+# Mida màxima per fitxer (KB):      MUSCLEDECODE_MAX_KB (per defecte 1024, PROPOSTA)
+#
+# Saltar-se'l amb --no-verify és contra les normes de l'equip.
+
+max_kb="${MUSCLEDECODE_MAX_KB:-1024}"
+blocked=""
+nl='
+'
+
+files=$(git -c core.quotepath=off diff --cached --name-only --diff-filter=ACMR)
+IFS="$nl"
+for f in $files; do
+    lower=$(printf '%s' "$f" | tr '[:upper:]' '[:lower:]')
+    reason=""
+    case "$lower" in
+        *.dcm|*.dicom|*.ima) reason="extensió DICOM" ;;
+        *.nii|*.nii.gz|*.mgz|*.nrrd|*.mha|*.mhd) reason="volum mèdic" ;;
+        *.pth|*.pt|*.ckpt|*.onnx|*.safetensors) reason="pesos de model" ;;
+        informació/casos/*|*/informació/casos/*|informacio/casos/*|*/informacio/casos/*) reason="carpeta de casos" ;;
+    esac
+    if [ -z "$reason" ]; then
+        # DICOM sense extensió (les exportacions reals no en porten): «DICM» a l'octet 128
+        magic=$(git cat-file blob ":$f" 2>/dev/null | head -c 132 | tail -c 4)
+        [ "$magic" = "DICM" ] && reason="contingut DICOM (DICM a l'octet 128)"
+    fi
+    if [ -z "$reason" ]; then
+        size=$(git cat-file -s ":$f" 2>/dev/null || echo 0)
+        [ "$size" -gt $((max_kb * 1024)) ] && reason="fitxer gran ($((size / 1024)) KB > ${max_kb} KB)"
+    fi
+    [ -n "$reason" ] && blocked="${blocked}  - ${f}: ${reason}${nl}"
+done
+
+if [ -n "$blocked" ]; then
+    printf '%s\n' "MuscleDecode: commit bloquejat. Aquests fitxers no poden entrar al repositori:" >&2
+    printf '%s' "$blocked" >&2
+    printf '%s\n' "Treu-los de l'índex amb: git restore --staged <fitxer>" >&2
+    exit 1
+fi
+exit 0
