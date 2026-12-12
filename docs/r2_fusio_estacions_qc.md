@@ -97,7 +97,7 @@ Otsu sobre els valors finits originals → omplert de forats tall a tall (connec
 
 **Per què l'erosió del greix subcutani.** Amb un mapa FF de 2 mm i una màscara feta sobre el T1 d'1 mm, els vòxels de la vora barregen greix i fons. Surten valors < 70 % que es prendrien per un intercanvi greix–aigua. Hi ha un test que ho reprodueix sense erosió i comprova que amb erosió desapareix sense perdre l'intercanvi real.
 
-**Capacitats** [PS 1.3]: `grau_t1` (hi ha T1) · `pdff` (hi ha `DIXON_FF` sense errors de rang ni de mediana) · `edema` (STIR o mapa T2) · `grau_atrofia` (sempre `False`: `SENSE_NORMA_REFERENCIA`, 5.10) · `volum` (T1 o Dixon; la cobertura per múscul la marca `truncament`) · `topografia` (volum fusionat T1 o FF, totes les estacions ≤ 6 mm i sense buits) · `dti` (hi ha DTI).
+**Capacitats** [PS 1.3]: `grau_t1` (hi ha T1) · `pdff` (hi ha `DIXON_FF` sense errors de rang ni de mediana) · `edema` (STIR o mapa T2) · `grau_atrofia` (sempre `False`: `SENSE_NORMA_REFERENCIA`, 5.10) · `volum` (T1 o Dixon en fase oposada o aigua, segons la taula de biomarcadors; un mapa FF no l'habilita, C13; la cobertura per múscul la marca `truncament`) · `topografia` (volum fusionat T1 o FF, totes les estacions ≤ 6 mm i sense buits) · `dti` (hi ha DTI).
 
 Tot el que no s'ha pogut avaluar queda a `QCReport.no_avaluat` amb el motiu: un valor absent no és zero.
 
@@ -203,7 +203,7 @@ python -m pytest tests -q
 - **Ghosting:** el mapatge 0–1 i el marge són PROPOSTA. Si el cos omple el FOV, l'estació no es puntua.
 - **SNR:** Rayleigh suposa una bobina única sense acceleració paral·lela.
 - **Talls oblics:** l'eix es fa amb un centroide per tall (8,4 mm entre talls), i cal que la segmentació lliuri `femur`/`tibia`. La **reformatació** perpendicular a l'os no està implementada: només es marca.
-- **Comprovacions de [PS 2.5] no implementades** (llistades a `no_avaluat`): buits de material, biaix N4 > 30 % i regió anatòmica per bloc.
+- **PO-7** (vegeu la secció de sota): ara es fan el biaix N4 > 30 % i els buits de material. La regió anatòmica per bloc i la reformatació per talls oblics (P10) queden **declarades com a limitació (D6)**.
 - **Intercanvi greix–aigua:** es marca la zona. Quins músculs queden «afectats» no està definit.
 
 ### Rendiment (mesurat, només CPU, macOS, Python 3.12, NumPy 2.5)
@@ -227,3 +227,26 @@ python -m pytest tests -q
 | Direcció de fase per al ghosting | `SeriesInfo` no porta `InPlanePhaseEncodingDirection` | R1/R4: afegir-la a `SeriesInfo` | Pitjor direcció |
 | Convenció d'eixos de l'afí | La secció 8.2 no la fixa (R2 i R3 fan servir la mateixa) | Confirmació de R4 a `model/types.py` | Convenció de 2.1, aïllada a `_geometry.py` |
 | Tipus de `model` | `r4/model-types` no és a `main` | Que R4 el publiqui | Còpia provisional de R3 (`_model_stub.py`) |
+
+## PO-7 · QC pendent: C13, biaix N4, buits de material i limitacions declarades (`r2/po7-qc`)
+
+Apilada sobre `r2/po4-n4`. Paràmetres nous a `DEFAULT_QC_PARAMS_EXTRA`. No són a `DEFAULT_QC_PARAMS` perquè `config/default.yaml` (fitxer del Joan) n'ha de tenir exactament les claus; s'hi afegiran en una PR al Joan. Mentrestant, `run_qc(..., params=…)` els accepta.
+
+| Comprovació | Mètode | Paràmetres | Efecte |
+|---|---|---|---|
+| **C13 · `volum`** | Només T1, `DIXON_OP` o `DIXON_W` («T1 o Dixon (fase oposada / aigua)», taula de biomarcadors) | — | Un mapa FF, o Dixon en fase, ja no habiliten el volum |
+| **Biaix N4** | `run_qc(..., camps_biaix={uid: camp})`, amb els camps de `n4_bias_field`. Mètrica: `p99/p1 − 1` del camp dins el cos | `biaix_n4_max = 0.30` [PS 5.4]; mètrica PROPOSTA | Incidència `biaix_n4` (indicador de qualitat). Sense camps: `no_avaluat` |
+| **Buits de material** | Al volum fusionat T1: vòxels dins el cos, fora de l'os (`femur`/`tibia` dilatats 1 vòxel) i amb senyal ≤ p99 del fons; clústers 2D per tall amb àrea mínima | `buits_percentil_fons = 99` i `buits_area_min_mm2 = 100` (PROPOSTA) | Incidència `buits_material` (tall, àrea, centre RAS) i `QCReport.mascares_exclusio["buits_material"]`. Sense os de referència: `no_avaluat`, perquè la cortical és fosca i donaria falsos positius |
+| Regió anatòmica per bloc | — | — | **Limitació declarada (D6):** cap font en dona el mètode; cal landmarks (PO-5, Q4) |
+| Reformatació per talls oblics (P10) | — | — | **Limitació declarada (D6):** amb 8,4 mm entre talls no és fiable; es continua marcant `talls_oblics` |
+
+- **Àrea mínima de 100 mm²:** deixa fora els buits de flux vascular (l'artèria femoral fa menys de 50 mm²) i els tendons. Una fixació ortopèdica sol fer centímetres.
+- **Qui fa servir `mascares_exclusio`:** treure aquests vòxels de les mesures és feina de la quantificació (R3) o del fingerprint (R4, D5).
+- **Proves** (`tests/unit/processing/test_qc_po7.py`, 15 tests):
+  - C13 per seqüència;
+  - estació amb biaix z del 60 % → incidència, i l'altra estació neta no;
+  - camps absents o mal formats;
+  - buit de 8 px de radi dins un múscul → detectat i exclòs ≥ 90 %;
+  - cortical fosca com en un T1 real → cap fals positiu (si es treu l'exclusió de l'os, el test falla);
+  - buit petit com un vas → no es marca;
+  - sense os de referència → no avaluat.
