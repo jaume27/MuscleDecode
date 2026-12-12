@@ -74,6 +74,7 @@ class ReviewPresenter(QObject):
         review.first_button.clicked.connect(lambda: self._mark(0))
         review.last_button.clicked.connect(lambda: self._mark(1))
         review.segment_button.clicked.connect(self.segment)
+        review.next_issue_button.clicked.connect(self.go_next_issue)
         for v in review.grid.viewers:
             v.sliceChanged.connect(lambda k, v=v: self._slice_changed(k) if v is review.viewer else None)
         review.grid.activeChanged.connect(lambda _i: self._slice_changed(review.viewer.current_slice))
@@ -140,8 +141,36 @@ class ReviewPresenter(QObject):
             text = f"Talls {lo + 1}–{hi + 1} · {hi - lo + 1} seleccionats"
         else:
             text = " – ".join(str(k + 1) if k is not None else "…" for k in (a, b))
+        preview = self.session.compartiments
+        if preview and ready and (lo, hi) != (preview.first, preview.last):
+            text += f" · el resultat anterior (talls {preview.first + 1}–{preview.last + 1}) està desactualitzat"
+        elif preview:
+            text += " · calculat"
         view.interval.setText(text)
         view.segment_button.setEnabled(ready)
+        view.next_issue_button.setEnabled(bool(preview and preview.omissions))
+        view.warn_label.setText(self._warnings_text())
+
+    def _warnings_text(self) -> str:
+        """Avisos de lectura i de QC en una línia: només codis i abast, mai dades del pacient."""
+        s = self.session
+        if not s.is_open:
+            return ""
+        items = [f"{i.codi} ({i.abast})" for i in s.incidencies_lectura]
+        if s.qc is not None:
+            items += [f"{i['tipus']} ({i['abast']})" for i in s.qc.incidencies]
+        return ("Avisos: " + " · ".join(items)) if items else "Cap avís de lectura ni de qualitat."
+
+    def go_next_issue(self) -> None:
+        """Salta al següent tall de la cuixa amb omissions (i torna al primer si ja és l'últim)."""
+        preview = self.session.compartiments
+        if self.busy or not preview or not preview.omissions:
+            return
+        if self.review.volume_combo.currentText() not in ("fusio_T1", "n4_T1"):
+            self.review.volume_combo.setCurrentText(preview.source)
+        ks = sorted(preview.omissions)
+        cur = self.review.viewer.current_slice
+        self.review.viewer.set_slice(next((k for k in ks if k > cur), ks[0]))
 
     def segment(self) -> None:
         if self.busy or None in self._bounds or self.review.volume_combo.currentText() not in ("fusio_T1", "n4_T1"):
@@ -202,7 +231,11 @@ class ReviewPresenter(QObject):
                        "SENSE_ENVOLUPANT": "no s’ha pogut delimitar el contorn"}
             reason = preview.omissions[k]
             note = f" · Tall {k + 1} amb omissions ({reasons.get(reason, reason)})"
-        view.thigh_info.setText(f"Proposta per revisar · {preview.summary}{note}")
+        omesos = ""
+        if preview.omissions:
+            ks = sorted(preview.omissions)
+            omesos = " · Talls omesos: " + ", ".join(str(k + 1) for k in ks[:8]) + ("…" if len(ks) > 8 else "")
+        view.thigh_info.setText(f"Proposta per revisar · {preview.summary}{omesos}{note}")
 
     def load_expert_grades(self, path) -> None:
         """Ruta C (JO-6): llegeix (només lectura) un CSV de graus experts i en fa l'empremta."""
@@ -465,7 +498,7 @@ class ReviewPresenter(QObject):
         motiu = saver.blocking_reason()
         if not s.is_open or s.fingerprint is None:
             rv.set_preview(None)
-            rv.set_state(motiu or "Cal analitzar l'estudi.", pending=False, can_save=False)
+            rv.set_state(self._no_report_text(motiu), pending=False, can_save=False)
             return
         if not BuildReport(s, self.bus).can_close_report():
             pend = self.review.findings.pending_count()
@@ -488,6 +521,21 @@ class ReviewPresenter(QObject):
             rv.set_state("Informe a punt: revisa'l aquí sota i desa'l en PDF." if self.last_saved is None
                          else f"Informe desat: {self.last_saved.name}", pending=False, can_save=True,
                          saved=self.last_saved is not None)
+
+    def _no_report_text(self, motiu: Optional[str]) -> str:
+        """Per què encara no hi ha informe i què fer a continuació (en paraules del metge)."""
+        s = self.session
+        if not s.is_open:
+            return motiu or "Obre la carpeta d'un pacient per començar."
+        if s.resultat is None:
+            return "Prem «Analitzar» al Visor: l'informe es construeix a partir de l'anàlisi."
+        if SegmentThighs(s).available():
+            return ("L'anàlisi és parcial: no hi ha contorns de cada múscul, i sense ells encara no es pot fer "
+                    "l'informe d'aquest cas. Al Visor pots delimitar la cuixa («Segmentar cuixes») per veure "
+                    "les àrees per compartiment com a proposta per revisar.")
+        if (s.resultat or {}).get("estat") == "parcial":
+            return "L'anàlisi és parcial: falten dades per a l'empremta, i sense empremta no hi ha informe. Mira la pestanya «Anàlisi»."
+        return motiu or "Cal analitzar l'estudi."
 
     def _dialog_save_path(self, default_name: str) -> Optional[str]:
         from PySide6.QtWidgets import QFileDialog

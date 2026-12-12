@@ -21,7 +21,7 @@ class ReportView(QWidget):
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.status = QLabel("Cal obrir un estudi i analitzar-lo.")
+        self.status = QLabel("Obre la carpeta d'un pacient per començar.")
         self.status.setWordWrap(True)
         self.status.setStyleSheet("font-size: 14px;")
         self.pending_button = QPushButton("Anar a les troballes pendents")
@@ -44,7 +44,7 @@ class ReportView(QWidget):
         lay = QVBoxLayout(self)
         lay.addLayout(top)
         lay.addWidget(self.preview, 1)
-        self.set_state("Cal obrir un estudi i analitzar-lo.", pending=False, can_save=False)
+        self.set_state("Obre la carpeta d'un pacient per començar.", pending=False, can_save=False)
 
     def set_state(self, text: str, *, pending: bool, can_save: bool, saved: bool = False) -> None:
         self.status.setText(text)
@@ -61,4 +61,4 @@ class ReportView(QWidget):
 
     def clear(self) -> None:
         self.set_preview(None)
-        self.set_state("Cal obrir un estudi i analitzar-lo.", pending=False, can_save=False)
+        self.set_state("Obre la carpeta d'un pacient per començar.", pending=False, can_save=False)

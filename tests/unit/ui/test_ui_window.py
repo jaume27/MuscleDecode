@@ -299,3 +299,80 @@ def test_seleccio_manual_si_estacio_desconeguda(qapp, win):
     p.close_study()
     assert not v.thigh_panel.isVisible() and s.compartiments is None
     assert v.viewer.overlay_array() is None and v.muscles.count() == 0
+
+
+def _segmented_thigh(qapp, win, first=3, last=8):
+    p, v = win.presenter, win.review
+    p.open_study(synthetic_ref(seed=7, sense_contorns=True))
+    _wait(qapp, p)
+    v.analyze_button.click()
+    _wait(qapp, p)
+    v.viewer.set_slice(last)
+    v.first_button.click()
+    v.viewer.set_slice(first)
+    v.last_button.click()
+    v.segment_button.click()
+    _wait(qapp, p)
+    return p, v, win.session
+
+
+def test_jo10_stale_interval_next_incident_and_warnings(qapp, win):
+    from dataclasses import replace
+    p, v, s = _segmented_thigh(qapp, win)
+    assert "calculat" in v.interval.text() and "desactualitzat" not in v.interval.text()
+    assert v.warn_label.text().startswith(("Avisos:", "Cap avís"))
+    assert not v.next_issue_button.isEnabled()                      # cap omissió: res on saltar
+
+    s.compartiments = replace(s.compartiments, omissions={4: "SENSE_COS", 7: "SENSE_FEMUR"})
+    v.viewer.set_slice(0)
+    p._update_interval()
+    assert v.next_issue_button.isEnabled()
+    for esperat in (4, 7, 4):                                       # torna al primer
+        v.next_issue_button.click()
+        assert v.viewer.current_slice == esperat
+    assert "Talls omesos: 5, 8" in v.thigh_info.text()
+
+    v.viewer.set_slice(1)                                           # moure un límit
+    v.last_button.click()
+    assert "desactualitzat" in v.interval.text()
+    p.close_study()
+    assert not v.next_issue_button.isEnabled()
+
+
+def test_jo10_single_slice_and_reversed_interval(qapp, win):
+    p, v, s = _segmented_thigh(qapp, win, first=8, last=3)          # límits en ordre invers
+    assert "4–9" in v.interval.text()
+    v.viewer.set_slice(5)
+    v.first_button.click()
+    v.last_button.click()                                           # un únic tall
+    assert v.segment_button.isEnabled() and "6–6" in v.interval.text()
+
+
+def test_report_tab_explains_why_there_is_no_report(qapp, win):
+    p, v, s = win.presenter, win.review, win.session
+    assert "Obre la carpeta" in v.report.status.text()
+    p.open_study(synthetic_ref(seed=7, sense_contorns=True))
+    _wait(qapp, p)
+    p.refresh_report()
+    assert "Analitzar" in v.report.status.text()
+    v.analyze_button.click()
+    _wait(qapp, p)
+    p.refresh_report()
+    assert "parcial" in v.report.status.text() and "Segmentar cuixes" in v.report.status.text()
+    assert not v.report.save_button.isVisible()
+
+
+def test_t1_three_demo_studies_in_a_row_do_not_mix_sessions(qapp, win):
+    p, s = win.presenter, win.session
+    vistos = []
+    for i in range(3):
+        win.study_list.list.setCurrentRow(i)
+        win.study_list._open()
+        _wait(qapp, p)
+        win.review.analyze_button.click()
+        _wait(qapp, p)
+        assert s.study.id_pseudonim == f"sintetic_{i:02d}" and s.compartiments is None
+        vistos.append(len(s.findings))
+        p.close_study()
+        assert not s.is_open and not s.findings and not s.masks and s.fingerprint is None
+    assert all(n > 0 for n in vistos)
