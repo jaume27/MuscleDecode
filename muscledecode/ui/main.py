@@ -1,10 +1,12 @@
-"""Punt d'entrada: `python -m muscledecode.ui.main [CARPETA] [--demo] [--root ARREL] [--usuari ID]`.
+"""Punt d'entrada: `python -m muscledecode.ui.main [CARPETA] [--demo] [--root ARREL] [--config FITXER] [--usuari ID]`.
 
 Sense arguments s'obre la pantalla d'inici («Obrir carpeta del pacient…» o arrossegar-la).
 `CARPETA` obre directament la carpeta d'un pacient (p. ex. arrossegant-la damunt de l'accés directe).
 `--demo` llista estudis sintètics fets amb el fantoma de R3 en memòria: no cal cap fitxer.
 `--demo-compartiments` afegeix una cuixa sintètica sense contorns experts (per provar «Segmentar cuixes»).
 `--root` llista les carpetes d'estudi d'una carpeta de només lectura (amb pseudònims).
+`--config FITXER` superposa una configuració local (fora del repositori) a la per defecte: per exemple,
+la secció `musclemap` amb la ruta i el SHA-256 dels pesos.
 `--usuari ID` identifica qui fa servir l'aplicació a l'auditoria (JO-7, PROVISIONAL fins RV5): un codi
 curt, sense espais ni dades personals (p. ex. «dr.x»). No hi ha contrasenya: no és autenticació.
 """
@@ -53,14 +55,20 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--demo", action="store_true", help="estudis sintètics en memòria (fantoma de R3)")
     ap.add_argument("--demo-compartiments", action="store_true", help="cuixa sintètica sense contorns experts")
     ap.add_argument("--usuari", help="codi de qui revisa, per a l'auditoria (provisional, RV5)")
+    ap.add_argument("--config", type=Path, metavar="FITXER",
+                    help="configuració local (YAML) que se superposa a la per defecte, p. ex. la secció musclemap")
     return ap
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = build_parser()
     args = ap.parse_args(argv)
-    from muscledecode.app import Session, load_config, valida_usuari
+    from muscledecode.app import ConfigError, Session, load_config, valida_usuari
 
+    try:
+        config = load_config(local=args.config)
+    except ConfigError as e:
+        ap.error(f"--config: {e}")
     session = Session()
     if args.usuari is not None:
         try:
@@ -78,7 +86,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     app = QApplication.instance() or QApplication(sys.argv[:1])
     apply_dark_theme(app)
     app.setWindowIcon(app_icon())
-    win = AppWindow(build_refs(args.root, args.demo, args.demo_compartiments), session=session, config=load_config(), auto_analyze=True)
+    win = AppWindow(build_refs(args.root, args.demo, args.demo_compartiments), session=session, config=config, auto_analyze=True)
     win.show()
     if args.carpeta is not None:
         win.open_folder(args.carpeta)

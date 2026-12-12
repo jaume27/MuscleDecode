@@ -57,8 +57,18 @@ l'anàlisi continua igual: graus, empremta, troballes i informe. És la resposta
 1. Instal·leu les dependències opcionals: `python -m pip install torch "monai>=1.4"`.
 2. L'organització posa els dos fitxers del model de cos sencer de MuscleMap a la mateixa carpeta:
    `contrast_agnostic_wholebody_model.pth` i `.json`.
-3. Anoteu-ne el SHA-256 (`shasum -a 256 …pth`) i ompliu la secció `musclemap` de `config/default.yaml`:
-   `model` (ruta al `.pth`) i `sha256`.
+3. Anoteu-ne el SHA-256 (`shasum -a 256 …pth`) i creeu un fitxer de configuració **local, fora del repositori**
+   (p. ex. `~/MuscleMap/muscledecode_local.yaml`). Hi va només la secció que canvia; la resta surt de
+   `config/default.yaml`:
+
+   ```yaml
+   musclemap:
+     model: /ruta/a/contrast_agnostic_wholebody_model.pth
+     sha256: <SHA-256 del .pth>
+   ```
+
+   Obriu l'aplicació amb `python -m muscledecode.ui.main --demo-compartiments --config ~/MuscleMap/muscledecode_local.yaml`.
+   No poseu mai aquesta ruta a `config/default.yaml` ni a Git.
 4. Obriu l'estudi i premeu **Segmentar músculs (MuscleMap)**. A la CPU pot trigar uns minuts.
 
 Els contorns surten com a `font: preentrenat` i amb revisió requerida, i les troballes, com a proposades.
