@@ -5,9 +5,13 @@ segmentadors automàtics (preentrenat, assistit, compartiments) depenen de la pr
 """
 
 from .base import SegmentationError, SegmentationResult, Segmenter
+from .edit import ContourEditError, apply_contour_correction, edit_contour
 from .expert_import import FONTS_ACCEPTADES, ExpertImportSegmenter
 
 __all__ = [
+    "ContourEditError",
+    "apply_contour_correction",
+    "edit_contour",
     "ExpertImportSegmenter",
     "FONTS_ACCEPTADES",
     "SegmentationError",
