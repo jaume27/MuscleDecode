@@ -120,13 +120,18 @@ Els mentors encara no han respost Q3 i Q4. Per poder avançar, l'equip pren aque
 - El **fèmur** del model torna com a referència (`origen_referencies["femur"] = "model"`). El pla B el pot fer servir com a referència externa (PO-10).
 - **Lateralitat:** valors acabats en 1 = esquerra, en 2 = dreta. Es comprova contra l'afí (`LATERALITAT_INCONSISTENT`).
 
-**Proves** (`tests/unit/segmentation/test_musclemap_po14.py`, 13 tests, 12 si no hi ha torch/monai):
+**Proves** (`tests/unit/segmentation/test_musclemap_po14.py`, 14 tests; les 2 que necessiten torch i monai s'ometen si no hi són):
 - taules d'etiquetes de cuixa i de cama;
 - etiquetes canviades rebutjades;
 - JSON invàlid;
 - fitxers absents, hash erroni i dependència absent;
 - mapa d'etiquetes amb els valors de MuscleMap construït a partir del fantoma: màscares idèntiques, fèmur, estructures ignorades i costats girats detectats;
-- de punta a punta amb una UNet petita aleatòria. **S'omet si `torch` o `monai` no hi són.** Encara no s'ha executat.
+- **de punta a punta** amb una UNet petita aleatòria (pesos `.pth` sintètics al directori temporal de la prova i xarxa bloquejada);
+- **geometria de la inversa:** una xarxa falsa marca el teixit brillant d'una sola cuixa, també amb l'eix x invertit a l'afí, i el resultat ha de caure sobre el mateix teixit a la graella original (≥ 97 % dins d'una vora de 2 mm). Si es treu l'orientació de la inversa, la prova falla.
+
+**Executat** amb torch 2.15.0 (CPU), monai 1.6.2 i NumPy 2.5.5, sense canviar cap altra dependència del projecte. Un volum de 6 × 128 × 224 triga uns 3 s amb solapament 0,25 i la xarxa petita. El temps amb els pesos reals i el solapament 0,9 de MuscleMap s'ha de mesurar a l'entorn autoritzat.
+
+**Correcció trobada en executar-ho:** la normalització d'intensitat de MONAI no és invertible i `Compose.inverse` falla en arribar-hi (`Invertd`, a MuscleMap, se la salta). Ara s'inverteixen només les transformacions espacials (orientació, remostreig, retall i farciment), amb les mateixes instàncies.
 
 **Pendent:**
 1. **Jordi:** fitxer de dependències opcionals amb `torch` (CPU) i `monai` (≥ 1.4, compatible amb NumPy 2). Sense instal·lar el paquet `scripts` de MuscleMap, que fixa numpy 1.24 i porta la interfície gràfica.

@@ -204,13 +204,14 @@ class MuscleMapInferencia:
         self.dispositiu = dispositiu
         self.valors = np.array([0] + valors_etiquetes(cfg), dtype=np.int32)
         T = self.m
-        self.pre = T["Compose"]([
-            T["Orientation"](axcodes="RAS"),
-            T["Spacing"](pixdim=tuple(float(v) for v in par["pix_dim"]), mode="bilinear"),
-            T["NormalizeIntensity"](nonzero=True),
-            T["CropForeground"](margin=20),
-            T["SpatialPad"](spatial_size=(256, 256, 1), method="end", mode="constant"),
-        ])
+        orient = T["Orientation"](axcodes="RAS")
+        espai = T["Spacing"](pixdim=tuple(float(v) for v in par["pix_dim"]), mode="bilinear")
+        retall = T["CropForeground"](margin=20)
+        farciment = T["SpatialPad"](spatial_size=(256, 256, 1), method="end", mode="constant")
+        self.pre = T["Compose"]([orient, espai, T["NormalizeIntensity"](nonzero=True), retall, farciment])
+        # Inversa només de les transformacions espacials: la normalització d'intensitat no és invertible
+        # (Invertd de MuscleMap també se la salta) i no deixa cap operació a la pila del MetaTensor.
+        self.inversa = T["Compose"]([orient, espai, retall, farciment])
         self.inferer = T["SliceInferer"](roi_size=tuple(par["roi_size"]),
                                          sw_batch_size=int(par["spatial_window_batch_size"]),
                                          spatial_dim=2, mode="gaussian", overlap=float(solapament))
@@ -225,7 +226,7 @@ class MuscleMapInferencia:
         with torch.inference_mode():
             logits = self.inferer(t[None].to(self.dispositiu), self.xarxa)[0].cpu()
         logits = MetaTensor(logits, affine=t.affine, applied_operations=list(t.applied_operations))
-        orig = self.pre.inverse(logits)  # torna a la graella i l'orientació originals
+        orig = self.inversa.inverse(logits)  # torna a la graella i l'orientació originals
         idx = np.asarray(torch.argmax(torch.as_tensor(np.asarray(orig)), dim=0)).astype(np.int32)
         if idx.shape != d.shape[::-1]:
             raise SegmentationError("SORTIDA_MODEL", f"la inversa dona {idx.shape}, no {d.shape[::-1]}")

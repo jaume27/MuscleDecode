@@ -13,6 +13,7 @@ from functools import lru_cache
 
 import numpy as np
 import pytest
+from scipy import ndimage
 
 from muscledecode.processing.segmentation import SegmentationError, crea_segmentador_musclemap, taules_musclemap
 from muscledecode.processing.segmentation.musclemap import (
@@ -175,8 +176,40 @@ def test_inferencia_local_de_punta_a_punta(tmp_path, monkeypatch):
     (tmp_path / "m.json").write_text(json.dumps(cfg))
     monkeypatch.setattr(socket, "socket", lambda *a, **k: (_ for _ in ()).throw(AssertionError("xarxa")))
     img, _, _, _ = _fantoma_musclemap()
-    seg = crea_segmentador_musclemap(tmp_path / "m.pth", hash_esperat=sha256_fitxer(tmp_path / "m.pth"))
+    seg = crea_segmentador_musclemap(tmp_path / "m.pth", hash_esperat=sha256_fitxer(tmp_path / "m.pth"),
+                                     solapament=0.25)
     lab = seg.inferencia(np.asarray(img.data), img.geometry)
     assert lab.shape == img.data.shape and lab.dtype == np.int32
     assert set(np.unique(lab)) <= {0, *[e["value"] for e in cfg["labels"]]}
     assert seg.metadades["llicencia"] == "MIT" and seg.metadades["versio"] == "prova"
+
+
+def test_la_inversa_torna_a_la_graella_i_orientacio_originals():
+    """Xarxa falsa: classe 1 on la intensitat normalitzada és positiva (greix). El resultat ha de caure
+    sobre el greix del volum original, als mateixos vòxels: valida orientació, remostreig i inversa."""
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("monai")
+    from muscledecode.processing.segmentation.musclemap import MuscleMapInferencia
+
+    class Brillant(torch.nn.Module):
+        def forward(self, x):
+            zeros = torch.zeros_like(x)
+            return torch.cat([zeros, 10 * x] + [zeros] * (cfg["model"]["out_channels"] - 2), dim=1)
+
+    cfg = _cfg()
+    img, _, _, _ = _fantoma_musclemap()
+    for flip in (False, True):  # també amb l'eix x de la imatge invertit (afí amb x negativa)
+        vol_data, aff = np.asarray(img.data).copy(), np.asarray(img.geometry.affine_ras, float).copy()
+        vol_data[:, :, : vol_data.shape[2] // 2] = 0  # una sola cuixa: una inversió d'eix cauria al buit
+        if flip:
+            vol_data = vol_data[:, :, ::-1]
+            aff[:3, 3] += aff[:3, 0] * (vol_data.shape[2] - 1)
+            aff[:3, 0] *= -1
+        geo = type("G", (), {"affine_ras": aff})()
+        lab = MuscleMapInferencia("x", cfg, solapament=0.25, _xarxa=Brillant())(vol_data, geo)
+        pred = lab == min(e["value"] for e in cfg["labels"])
+        nz = vol_data[vol_data != 0]
+        brillant = vol_data > nz.mean()  # el que la normalització deixa positiu
+        greix = ndimage.binary_dilation(brillant, structure=np.ones((1, 3, 3)), iterations=2)  # vora de 2 mm
+        assert pred.sum() > 0.5 * brillant.sum()
+        assert (pred & greix).sum() / pred.sum() > 0.97
