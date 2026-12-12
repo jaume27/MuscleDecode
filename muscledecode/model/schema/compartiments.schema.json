@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:muscledecode:compartiments:0.1.0",
+  "title": "Resultat per compartiments de cuixa (contracte C2, provisional)",
+  "description": "Resultat paral·lel a l'empremta muscular (JR-10). Les regles creuades (lateralitat, duplicats, talls dins de la selecció, cobertura, parelles D/E, privacitat) són a muscledecode/model/compartments.py.",
+  "x-provisional": true,
+  "x-versio": "0.1.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["tipus", "versio_esquema", "proveniencia", "regions"],
+  "properties": {
+    "tipus": {"const": "resultat_compartiments"},
+    "versio_esquema": {"const": "0.1.0"},
+    "provisional": {"type": "boolean"},
+    "proveniencia": {"$ref": "#/$defs/proveniencia"},
+    "regions": {
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 6,
+      "items": {"$ref": "#/$defs/regio"}
+    },
+    "comparacions": {"type": "array", "items": {"$ref": "#/$defs/comparacio"}}
+  },
+  "$defs": {
+    "tall": {"type": "integer", "minimum": 0},
+    "talls": {"type": "array", "items": {"$ref": "#/$defs/tall"}, "uniqueItems": true},
+    "estat": {"enum": ["avaluable", "no_avaluable", "pendent"]},
+    "motiu": {
+      "enum": [
+        null,
+        "FORA_INTERVAL", "SENSE_CONTORN", "EXCLUSIO_QC", "SENSE_REFERENCIES", "PENDENT",
+        "SEQUENCIA_ABSENT", "QC_ARTEFACTE", "INTERCANVI_GREIX_AIGUA", "SENSE_NORMA_REFERENCIA",
+        "LLINDAR_NO_CALIBRAT", "MASCARA_NO_IDENTIFICABLE", "MASCARA_INSUFICIENT", "VALORS_NO_FINITS",
+        "DISTRIBUCIO_UNIMODAL"
+      ]
+    },
+    "snake": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+    "id_regio": {"type": "string", "pattern": "^cuixa\\.compartiment_(anterior|medial|posterior)\\.(D|E)$"},
+    "proveniencia": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hash_configuracio", "versions"],
+      "properties": {
+        "hash_configuracio": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "versions": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"},
+          "additionalProperties": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+-]*$"}
+        },
+        "font_volum": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+-]*$"},
+        "transformacions": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "avisos": {"type": "array", "items": {"type": "string", "minLength": 1}}
+      }
+    },
+    "cobertura": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fora_interval": {"$ref": "#/$defs/talls"},
+        "sense_contorn": {"$ref": "#/$defs/talls"},
+        "exclusio_qc": {"$ref": "#/$defs/talls"},
+        "sense_referencies": {"$ref": "#/$defs/talls"}
+      }
+    },
+    "mesura": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["estat", "valor", "unitat", "metode", "talls_valids", "motiu"],
+      "properties": {
+        "estat": {"$ref": "#/$defs/estat"},
+        "valor": {"type": ["number", "null"]},
+        "unitat": {"enum": ["mm2", "cm3", "%", "tall"]},
+        "metode": {"$ref": "#/$defs/snake"},
+        "talls_valids": {"$ref": "#/$defs/talls"},
+        "motiu": {"$ref": "#/$defs/motiu"},
+        "cobertura": {"$ref": "#/$defs/cobertura"},
+        "detall": {"type": "string", "minLength": 1}
+      }
+    },
+    "area_tall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tall", "valor", "motiu"],
+      "properties": {
+        "tall": {"$ref": "#/$defs/tall"},
+        "valor": {"type": ["number", "null"], "minimum": 0},
+        "motiu": {"$ref": "#/$defs/motiu"}
+      }
+    },
+    "regio": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id_regio", "compartiment", "lateralitat", "versio_contorns", "talls_seleccionats",
+                   "talls_valids", "mesures"],
+      "properties": {
+        "id_regio": {"$ref": "#/$defs/id_regio"},
+        "compartiment": {"enum": ["anterior", "medial", "posterior"]},
+        "lateralitat": {"enum": ["D", "E"]},
+        "versio_contorns": {"type": "integer", "minimum": 0},
+        "talls_seleccionats": {"allOf": [{"$ref": "#/$defs/talls"}, {"minItems": 1}]},
+        "talls_valids": {"$ref": "#/$defs/talls"},
+        "mesures": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"},
+          "additionalProperties": {"$ref": "#/$defs/mesura"}
+        },
+        "arees_per_tall": {"type": "array", "items": {"$ref": "#/$defs/area_tall"}}
+      }
+    },
+    "comparacio": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["compartiment", "id_regio_d", "id_regio_e", "mesura", "estat", "valor", "unitat", "metode",
+                   "talls_valids", "motiu"],
+      "properties": {
+        "compartiment": {"enum": ["anterior", "medial", "posterior"]},
+        "id_regio_d": {"$ref": "#/$defs/id_regio"},
+        "id_regio_e": {"$ref": "#/$defs/id_regio"},
+        "mesura": {"$ref": "#/$defs/snake"},
+        "estat": {"$ref": "#/$defs/estat"},
+        "valor": {"type": ["number", "null"]},
+        "unitat": {"enum": ["%", "pp"]},
+        "metode": {"$ref": "#/$defs/snake"},
+        "talls_valids": {"$ref": "#/$defs/talls"},
+        "motiu": {"$ref": "#/$defs/motiu"},
+        "detall": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}
