@@ -10,10 +10,13 @@ from .confidence import LLINDAR_REVISIO, plausibilitat_mascara, requereix_revisi
 from .edit import ContourEditError, apply_contour_correction, edit_contour
 from .interval import afi_retall, reinsereix_resultat, retalla_interval
 from .localization import DEFAULT_LOCALIZATION_PARAMS, LocalitzacioCuixa, compara_amb_manual, localitza_cuixa
+from .stations_support import SuportEstacio, suport_estacio
 from .expert_import import FONTS_ACCEPTADES, ExpertImportSegmenter
 from .references import DEFAULT_REFERENCE_PARAMS, REFERENCIES_REQUERIDES, referencies_automatiques
 
 __all__ = [
+    "SuportEstacio",
+    "suport_estacio",
     "DEFAULT_LOCALIZATION_PARAMS",
     "LocalitzacioCuixa",
     "compara_amb_manual",
