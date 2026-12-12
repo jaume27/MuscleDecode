@@ -114,6 +114,7 @@ class Mesura:
     criteri_ref: list[str] = field(default_factory=list)
     motiu_codi: Optional[MotiuNoAvaluable] = None
     motiu: Optional[str] = None
+    origen: Literal["motor1", "expert"] = "motor1"  # obligatori (keyword-only) al model real (D2)
 
     def __post_init__(self):
         if self.estat is Estat.AVALUABLE and (self.valor is None or self.unitat is None):

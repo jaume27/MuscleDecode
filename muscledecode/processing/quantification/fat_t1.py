@@ -181,7 +181,7 @@ def _bbox3(m: np.ndarray) -> tuple[slice, slice, slice]:
 
 def _no_avaluable(codi, motiu: str, parametres: dict) -> dict[str, Mesura]:
     return {c: Mesura(estat=Estat.NO_AVALUABLE, capa="semiquantitativa", sequencia=SequenceClass.T1,
-                      parametres=dict(parametres), motiu_codi=codi, motiu=motiu)
+                      parametres=dict(parametres), motiu_codi=codi, motiu=motiu, origen="motor1")
             for c in CLAUS}
 
 
@@ -404,7 +404,7 @@ def fat_t1(rel: ImageVolume, mask: MuscleMask, metode: Metode = "gmm2", *,
                     "metode_id": metode}
     params["ponderacio"] = "Σ A_k·f_k / Σ A_k (àrea de píxel constant → equival a comptar vòxels)"
 
-    comuns = dict(estat=Estat.AVALUABLE, capa="semiquantitativa", sequencia=SequenceClass.T1)
+    comuns = dict(estat=Estat.AVALUABLE, capa="semiquantitativa", sequencia=SequenceClass.T1, origen="motor1")
     mesures = {
         "fraccio_area_greix_t1": Mesura(valor=fraccio, unitat="%", metode=_DESCRIPCIO[metode],
                                         parametres=params, criteri_ref=list(CRITERI_REF), **comuns),
