@@ -233,3 +233,36 @@ Correccions d'una revisió de correcció de tot el codi de R4, cadascuna amb un 
 | R7 | Motor 2: en una condició de preservació relativa (`comparar_amb`), `Q` és el mínim de la qualitat dels dos músculs. Heurístic, com K16. | [PROPOSTA] |
 | R8 | `tools/eval/ranking`: `S` pot ser un real de numpy (com admet `DiseaseScore`), mai booleà. | [PROPOSTA] |
 | R9 | Pendents de `model` (congelat, cal acord): `Mesura.to_dict` copia `parametres` sense normalitzar-los a JSON, i `validate` no detecta un `NaN` de numpy dins de `parametres`. Proposta: passar `parametres` pel mateix normalitzador que el `detall` del QC. | [PENDENT] |
+
+## JR-4 · `r4/jr4-usecases-revisio`
+
+Tres casos d'ús nous a `muscledecode/app/usecases/` (excepció JR-4 de `docs/tasques_equip.md` §1.1): `apply_decision.py`, `build_report.py` i `compare_patterns.py`. Segueixen la convenció d'`OpenStudy` i `RunAnalysis`: classe amb `(session, bus)` i `execute()`, sense estat propi, sense Qt i sense escriure res al disc. Tests a `tests/unit/app/test_usecases_revisio.py`. No s'ha modificat cap fitxer existent del Joan ni de `model`.
+
+| # | Decisió | Classe |
+|---|---|---|
+| U1 | `ApplyDecision(session, bus, *, usuari=None, clock=utc_now_iso)`. `execute(decision, usuari=None) -> Finding` passa la `ReviewDecision` per `ReviewStateMachine` sobre `Session.findings` i publica `FindingUpdated(finding_id)`. `reopen(finding_id, usuari=None, *, detall=None)` és el pas de D14 després del recàlcul. | [FONT §9.4, §10.5] |
+| U2 | **Sense estat propi.** Cada crida crea la màquina sobre `Session.findings`, que és l'única font de l'estat de les troballes. En tancar l'estudi no queda cap referència al cas fora de la sessió. Es perd `decision_for()` entre crides; la correcció queda resumida a l'auditoria. | [PROPOSTA] |
+| U3 | **Desajust d'`AuditEntry`.** `Session.audit` és `list[app.session.AuditEntry]` (`accio`, `detall`, `usuari`) i `ReviewStateMachine` exigeix `list[model.types.AuditEntry]`: passar-li `Session.audit` dona `TypeError` tan bon punt `OpenStudy` hi ha escrit. El cas d'ús dona a la màquina una llista temporal i en copia cada entrada a `Session.audit` com a `AuditEntry("revisio", "<id>: <abans> -> <després>; moment=<ISO>; <detall>", usuari)`. No es toca cap dels dos tipus. | [PROPOSTA] |
+| U4 | **Usuari:** el de la crida o el del constructor. Sense cap usuari no buit, `ReviewError` i la sessió no canvia: no s'inventa cap identificador. | [PENDENT RV5, JO-7] |
+| U5 | Les transicions invàlides (`InvalidTransition`: troballa desconeguda, decisió repetida sense canvi, `reopen` d'una troballa no corregida) no canvien la sessió, no s'auditen i no publiquen res. | [PROPOSTA] |
+| U6 | `BuildReport(session, bus, *, template="informe.j2")`. `execute(formats=("text", "html"), usuari=None) -> BuiltReport(report, rendered)`, amb `rendered` com a `format → bytes` de només lectura. Escriu `AuditEntry("informe", ...)` i publica `ReportReady()`. **No escriu res al disc**: desar és JO-4. | [FONT §10.6] / [PROPOSTA] |
+| U7 | `BuildReport` falla en tancat abans de construir res: sense estudi o sense fingerprint, `ReportNotReadyError`; amb alguna troballa `proposada` o `corregida` (D14, D16), `ReportBlockedError(ReportNotReadyError)` amb `pending` (ids ordenats). No hi ha cap esdeveniment de refús a `app/events.py`, i per això el refús és una excepció. Els errors del domini (troballes d'un altre fingerprint, contracte) es propaguen. | [PROPOSTA] |
+| U8 | Els formats es validen abans de fer res (buit, repetit o fora de `("text", "html")` → `ValueError`). El format final és JR-7. | [PENDENT JR-7] |
+| U9 | `ComparePatterns(session, bus, kb=None, *, enabled=False, pesos="iguals", policy=None)`. **Desactivat per defecte:** `execute()` retorna `None` sense mirar la sessió, sense cridar el domini, sense auditoria ni esdeveniments. | [FONT §6.4] / [PENDENT JR-5] |
+| U10 | Activat, exigeix una `KnowledgeBase` explícita (no n'hi ha cap de real) i no posa cap `ScoringPolicy` per defecte: sense política, totes les hipòtesis s'abstenen (K17). Retorna `Suggestion(SUGGESTION_TEXT, fonts de la base, scores)`, escriu `AuditEntry("motor2", ...)` i **no modifica** `Session.findings`. | [PROPOSTA] |
+| U11 | La revisió i l'informe no depenen mai del Motor 2. Convertir la suggeriment en troballes (`findings_from_fingerprint(fp, [suggestion])`) és una decisió d'`app` (JO-1) un cop aprovat el Motor 2. Les hipòtesis abstingudes no generen cap troballa. | [PROPOSTA] |
+
+### Canvis proposats al Joan (no fets)
+
+1. **Exportar els casos d'ús** a `muscledecode/app/usecases/__init__.py` (i, si vol, a `muscledecode/app/__init__.py`): `ApplyDecision`, `BuildReport`, `BuiltReport`, `ReportBlockedError`, `ComparePatterns`.
+2. **`Session`** (`app/session.py`), camps opcionals i buidats a `clear()`:
+   - `report: Optional[BuiltReport] = None`: l'últim informe construït, per a la vista i per a `SaveFinalReport` (JO-4);
+   - `suggestions: list[Suggestion]`: la sortida de `ComparePatterns`, només si el Motor 2 s'aprova;
+   - opcional, `review_audit: list[model.types.AuditEntry]`: el registre del domini complet, si es vol desar amb l'informe. Amb aquest camp, `ApplyDecision` el podria passar directament a la màquina.
+3. **Unificar `AuditEntry`** (`app/session.py:13` i `model/types.py:700`), si l'equip ho vol. Es pot fer servir el de `model` per a la revisió o fer que `AuditLog` admeti tots dos tipus. Fins llavors, val la còpia d'U3.
+4. **Esdeveniment de refús** opcional a `app/events.py` (p. ex. `ReportBlocked(pending: tuple[str, ...])`) si la UI el prefereix a l'excepció.
+5. **Configuració del Motor 2** (`config/default.yaml`): no s'hi afegeix cap secció. Si s'aprova, `motor2.activat: false` per defecte, sense cap valor de `ScoringPolicy` mentre no tingui font.
+
+### Correcció de documentació pròpia
+
+- RV1 i el docstring de `domain/review/state_machine.py` diuen que la màquina treballa sobre `Session.audit` de R1. Amb els tipus actuals no és així (U3). Queda per corregir en una PR de R4 sobre el domini, que aquí no es toca.
