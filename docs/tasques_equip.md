@@ -324,7 +324,7 @@ Marqueu cada casella quan la PR sigui a `main`.
 **Qualitat, seguretat i entrega**
 - [x] Test de no escriptura i hook de pre-commit
 - [ ] `pyproject`, dependències, CI Linux + Windows, README (JR-1)
-- [ ] Netejar els provisionals del `model` (JA-5)
+- [x] Netejar els provisionals del `model` (JA-5)
 - [ ] Taula d'errors sobre fantomes (JA-8)
 - [x] Anàlisi completa i fallada controlada des de l'aplicació (EQ-6, [resultats](r1_app.md))
 - [ ] Instal·lació i assaig sense xarxa (EQ-7)

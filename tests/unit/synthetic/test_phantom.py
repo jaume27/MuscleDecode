@@ -7,6 +7,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from muscledecode.model.types import ImageVolume, MuscleMask
 from synthetic_helpers import SMALL
 from tools.synthetic import VERSIO, default_thigh_muscles, make_phantom
 from tools.synthetic import phantom as ph
@@ -47,6 +48,8 @@ def test_llavors_diferents_mateixa_geometria_i_fraccions():
 # ------------------------------------------------------------------ format i tipus
 def test_forma_i_tipus(net):
     img, masks, _ = net
+    assert isinstance(img, ImageVolume)
+    assert masks and all(isinstance(m, MuscleMask) for m in masks.values())
     assert img.data.shape == SMALL["shape"]
     assert img.data.dtype == np.float32
     assert np.all(np.isfinite(img.data))

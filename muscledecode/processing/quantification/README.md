@@ -129,14 +129,16 @@ El model compartit encara no té un codi específic per a la no convergència. P
 - MidGrey: màxim i mínim sobre el tall sencer (com ImageJ), vores `nearest`, greix = brillant.
 - Músculs amb < 10 vòxels → `no_avaluable` (secció 9.3).
 
+## Geometria i tipus compartits
+
+La quantificació importa els tipus de `muscledecode.model.types`. Abans de mesurar o ajustar la GMM conjunta, comprova la forma, la transformació afí i els tres components de `spacing_mm` de la imatge i de cada màscara. La tolerància absoluta de l'afí és de 0,0001 i la de l'espaiat és de 0,000001 mm amb tolerància relativa de 0,00001. `frame_of` també valida la coherència de l'espaiat amb les columnes de l'afí.
+
 ## Provisionals (s'han de substituir)
 
 | Què | On | Quan es treu |
 |---|---|---|
-| Tipus `Mesura`, `Estat`… | `_types.py` → `tools/synthetic/tipus.py` (agafa `muscledecode.model.types` si existeix i falla si hi falta algun nom; si no, `_model_stub.py`) | Quan el Jordi fusioni `r4/model-types` |
 | Codis `MASCARA_NO_IDENTIFICABLE`, `MASCARA_INSUFICIENT`, `VALORS_NO_FINITS`, `DISTRIBUCIO_UNIMODAL` | `muscledecode/model/types.py` (`MotiuNoAvaluable`, `MOTIUS_PROVISIONALS`) i l'esquema JSON (decisió D8) | Quan tinguem l'esquema JSON de [PS] (12 codis): substituir-los pels oficials |
 | Definició de focus: components connexos 2D per tall, connectivitat 8, `n_focus` = total, `focus_max_mm2` = el més gran, mida mínima obligatòria | `fat_t1.py` | Quan el Pol confirmi la definició de [PS] |
-| Ĩ dels tests a partir de la veritat del fantoma | `tools/synthetic/relativa.py` | Quan el Pol tingui la normalització (5.6) |
 
 ## Decisions pendents (equip)
 

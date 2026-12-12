@@ -7,8 +7,7 @@ Les màscares de veritat del fantoma es lliuren com a anotacions (`font="expert"
 de provisionals): no són segmentació automàtica. Les referències de veritat (greix subcutani, fons,
 fèmur, cos) es lliuren com a `referencies`, amb la seva geometria.
 
-Import tardà de `tools.synthetic` (R3): només quan es demana un estudi sintètic. El codi de
-producció per a dades reals no hi depèn.
+El generador es carrega només si es demana un estudi sintètic.
 """
 from __future__ import annotations
 
@@ -19,7 +18,7 @@ from typing import Sequence
 
 import numpy as np
 
-from muscledecode.io._model import ImageVolume, SequenceClass, Study
+from muscledecode.model.types import ImageVolume, SequenceClass, Study
 from muscledecode.io.dicom.orientation import axcodes, to_closest_canonical
 from muscledecode.io.study import StudyReadResult, StudyRef
 
@@ -46,8 +45,7 @@ def _check(estacions: Sequence[tuple[int, int, float]], nz: int) -> None:
 
 
 def read_synthetic(ref: SyntheticStudyRef) -> StudyReadResult:
-    from tools.synthetic import make_phantom
-    from tools.synthetic.phantom import default_thigh_muscles
+    from .phantom import default_thigh_muscles, make_phantom
 
     _check(ref.estacions, ref.nz)
     img, masks, truth = make_phantom(

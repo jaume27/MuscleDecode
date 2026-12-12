@@ -55,7 +55,8 @@ from typing import Literal, Mapping, Optional
 import numpy as np
 from scipy import ndimage
 
-from ._types import Estat, ImageVolume, Mesura, MotiuNoAvaluable, MuscleMask, SequenceClass
+from muscledecode.model.types import Estat, ImageVolume, Mesura, MotiuNoAvaluable, MuscleMask, SequenceClass
+from muscledecode.processing.preproc._geometry import frame_of
 from .gmm1d import Gmm1D, ajusta_gmm1d
 
 Metode = Literal["gmm2", "gmm2_suau", "llindar", "otsu", "midgrey", "lineal"]
@@ -180,8 +181,14 @@ def _comprova_geometria(rel: ImageVolume, mask: MuscleMask) -> None:
     if mask.data.shape != rel.data.shape:
         raise ValueError(f"{mask.muscle.id_regio}: la màscara {mask.data.shape} no té la forma de Ĩ "
                          f"{rel.data.shape} (porta-la a la graella amb mask_to_geometry de R2)")
-    if not np.allclose(np.asarray(mask.geometry.affine_ras), np.asarray(rel.geometry.affine_ras), atol=1e-4):
+    if not np.allclose(mask.geometry.affine_ras, rel.geometry.affine_ras, rtol=0, atol=1e-4):
         raise ValueError(f"{mask.muscle.id_regio}: la màscara i Ĩ tenen afins diferents")
+    if not np.allclose(mask.geometry.spacing_mm, rel.geometry.spacing_mm, rtol=1e-5, atol=1e-6):
+        raise ValueError(f"{mask.muscle.id_regio}: la màscara i Ĩ tenen spacing_mm diferents")
+    # Dues geometries coincidents també poden compartir un espaiat incompatible amb l'afí.
+    frame_of(rel.geometry)
+    if mask.geometry is not rel.geometry:
+        frame_of(mask.geometry)
 
 
 def _area_pixel_mm2(rel: ImageVolume) -> float:

@@ -44,7 +44,7 @@ Intensitats relatives: fons 0 · múscul 0,30 · greix 1,0 · cortical 0,05 (× 
 
 - `data` és (z, y, x). L'afí transforma [i=columna, j=fila, k=tall, 1] a mm **RAS+** (+x = dreta del pacient).
 - Orientació radiològica: columna 0 = dreta del pacient, fila 0 = anterior, tall 0 = proximal.
-- `Geometry.spacing_mm` = (dx, dy, dz), l'ordre de l'afí. ⚠ El contracte no ho fixa: pendent d'acordar amb Jordi (R4).
+- `Geometry.spacing_mm` = (dx, dy, dz), en l'ordre de les columnes de l'afí.
 - La lateralitat es treu de l'afí (hi ha un test que ho comprova).
 
 ## Paràmetres de `make_phantom`
@@ -91,9 +91,11 @@ Tots els arrays retornats (imatge, màscares i veritat) són de **només lectura
 - L'espai entre músculs és greix: la vora dels músculs té volum parcial amb greix (efecte real que infla l'índex perifèric; útil per provar la banda *b* de la secció 5.9).
 - Per a les màscares de veritat es fa servir `font="expert"` (el contracte no té cap valor «sintètic»).
 
-## Contracte provisional
+## Model compartit i generador de la demo
 
-Mentre `r4/model-types` no sigui a `main`, s'importa `_model_stub.py` (còpia de la secció 8). Quan existeixi `muscledecode.model.types`, s'usa automàticament: llavors cal **esborrar `_model_stub.py`**.
+El generador resideix a `muscledecode/io/sources/phantom.py` perquè la demo funcioni sense instal·lar `tools`. Les proves i els scripts mantenen l'accés des de `tools.synthetic`. Tots fan servir els tipus de `muscledecode.model.types`.
+
+La referència independent `relativa_des_de_veritat` calcula les medianes del fons i del greix subcutani a partir dels vòxels finits de cada tall. Si manca alguna de les dues referències o el contrast és nul o negatiu, tot el tall queda a `NaN`. En els altres talls només els vòxels no finits queden a `NaN`.
 
 ## Proves
 

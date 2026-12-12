@@ -29,7 +29,7 @@ tools/synthetic (R3) ──► fantomes amb veritat per a tots els tests de R2
 - Rep `ImageVolume` originals de `io` (R1): ja ordenats, orientats a RAS+ i amb `data.flags.writeable = False`.
 - `processing` no importa `io` ni `domain`, i no importa Qt. Ho orquestra `app` (R1).
 - **No importa `muscledecode.model`**, que encara no és a `main`. Fa servir els camps de la secció 8 i construeix les sortides amb `dataclasses.replace` sobre les entrades, de manera que retorna el mateix tipus que rep.
-- Els tests fan servir els tipus de `muscledecode.model.types` si existeixen i, si no, la còpia provisional de R3 (`tools/synthetic/_model_stub.py`). Hi ha **una sola còpia** del contracte provisional al repositori. Quan R4 publiqui `model`, no cal canviar res de R2.
+- Els tests i el fantoma fan servir els tipus compartits de `muscledecode.model.types`.
 
 ---
 
@@ -226,7 +226,6 @@ python -m pytest tests -q
 | Regió anatòmica per bloc | Cap mètode definit | Criteri (landmarks de la segmentació gruixuda?) | `no_avaluat` |
 | Direcció de fase per al ghosting | `SeriesInfo` no porta `InPlanePhaseEncodingDirection` | R1/R4: afegir-la a `SeriesInfo` | Pitjor direcció |
 | Convenció d'eixos de l'afí | La secció 8.2 no la fixa (R2 i R3 fan servir la mateixa) | Confirmació de R4 a `model/types.py` | Convenció de 2.1, aïllada a `_geometry.py` |
-| Tipus de `model` | `r4/model-types` no és a `main` | Que R4 el publiqui | Còpia provisional de R3 (`_model_stub.py`) |
 
 ## PO-7 · QC pendent: C13, biaix N4, buits de material i limitacions declarades (`r2/po7-qc`)
 

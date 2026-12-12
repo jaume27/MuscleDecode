@@ -2,6 +2,7 @@
 només imprimeix agregats."""
 from __future__ import annotations
 
+import ast
 import os
 import subprocess
 import sys
@@ -75,15 +76,33 @@ def test_no_crea_fitxers_al_directori_de_treball(tmp_path, monkeypatch):
     assert list(tmp_path.iterdir()) == []
 
 
-def test_codi_de_produccio_no_importa_eines_de_proves_excepte_els_tipus_provisionals():
-    """La capa `processing` només pot tocar `tools/` per als tipus provisionals (_types.py, guia P2)."""
-    carpeta = ARREL / "muscledecode" / "processing" / "quantification"
-    for f in carpeta.glob("*.py"):
-        text = f.read_text(encoding="utf-8")
-        if f.name == "_types.py":
-            assert "tools.synthetic.tipus" in text and "_model_stub" not in text
-            continue
-        assert "tools." not in text.replace("tools/", ""), f.name
+def test_el_paquet_no_importa_tools():
+    for path in (ARREL / "muscledecode").rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                noms = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and not node.level:
+                noms = [node.module or ""]
+            else:
+                continue
+            assert all(n.split(".")[0] != "tools" for n in noms), (path, node.lineno)
+
+
+def test_demo_i_quantificacio_sense_tools():
+    r = _executa("""
+        import sys
+        sys.modules["tools"] = None
+        from muscledecode.app import RunAnalysis
+        from muscledecode.io import open_any, synthetic_ref
+        from muscledecode.model.types import ImageVolume, MuscleMask
+        from muscledecode.processing.quantification import fat_t1_tots
+
+        estudi = open_any(synthetic_ref())
+        assert estudi.volumes and all(isinstance(v, ImageVolume) for v in estudi.volumes.values())
+        assert estudi.anotacions and all(isinstance(m, MuscleMask) for m in estudi.anotacions.values())
+    """)
+    assert r.returncode == 0, r.stderr
 
 
 def test_quantificacio_no_importa_qt():

@@ -17,21 +17,20 @@ Identificadors: **P** = provisional, **A** = a arreglar, **C** = compatibilitat 
 | Peça | Carpeta | Autor | Estat |
 |---|---|---|---|
 | Fantoma sintètic de cuixa T1 (v0.3) | `tools/synthetic/` | R3 · Jaume | Fet. Músculs amb extensió en z, veritat completa |
-| Punt únic dels tipus provisionals | `tools/synthetic/tipus.py` | R3 | Provisional (P1). Falla fort si el `model` real no té algun nom (C1) |
+| Tipus compartits | `muscledecode/model/types.py` | R4 | JA-5 ha eliminat la còpia provisional i la dependència de `tools` (P1, P2). |
 | `conftest.py` a l'arrel | `conftest.py` | R3 | Provisional (A1): fa que `pytest` sol funcioni des de l'arrel |
 | Ĩ dels fantomes (només per a proves) | `tools/synthetic/relativa.py` | R3 | Provisional (P5) |
 | Comparació de mètodes de greix T1 | `tools/synthetic/comparacio_greix_t1.py` | R3 | Fet (només imprimeix agregats) |
 | Fusió d'estacions, màscara de cos | `muscledecode/processing/preproc/` | R2 · Pol | Fet, sense registre rígid ni N4 |
 | Pas de màscares entre graelles (veí més proper) | `preproc/registration.py` | R2 | Fet |
 | Control de qualitat (QC) | `muscledecode/processing/qc/` | R2 | Fet en part: 3 comprovacions no implementades |
-| Greix en T1 (GMM + comparadors) | `muscledecode/processing/quantification/` | R3 | Fet, amb provisionals (P2–P4) |
+| Greix en T1 (GMM + comparadors) | `muscledecode/processing/quantification/` | R3 | Fet, amb provisionals (P3–P4) |
 | Documentació R2 | `docs/r2_fusio_estacions_qc.md` | R2 | Fet (vegeu A7) |
 
 ### 0.2 Què NO hi ha encara
 
 | Peça | Rol | Per què importa |
 |---|---|---|
-| Tipus de `model` (`muscledecode/model/types.py`) | R4 · Jordi | Tothom treballa amb una còpia provisional (P1) |
 | `pyproject.toml`, dependències, GitHub Action | R4 · Jordi | Sense això, `pytest` sol no funciona (A1) |
 | Lectura DICOM (`io.read_study`) | R1 · Joan | Sense això no es pot provar res amb dades reals |
 | `app`, `ui`, `tests/security/` | R1 · Joan | Sense app no hi ha prototip; sense test de seguretat, la regla 5 del flux de Git no es compleix |
@@ -54,9 +53,9 @@ Coses que funcionen però que s'han de substituir quan arribi una peça o una in
 
 | ID | Què | On | Per què és provisional | Qui ho resol | Com es treu | Risc si s'oblida |
 |---|---|---|---|---|---|---|
-| **P1** | Còpia dels tipus de `model` (seccions 8.1–8.4: `Geometry`, `SeriesInfo`, `ImageVolume`, `MuscleId`, `MuscleMask`, `Estat`, `MotiuNoAvaluable`, `Mesura`) | `tools/synthetic/_model_stub.py`, servida per `tools/synthetic/tipus.py` (punt únic) | `r4/model-types` no existeix | Jordi crea `model`; Jaume i Pol netegen | 1) El Jordi publica `muscledecode/model/types.py` amb **els noms de `tipus.NOMS`** (o avisa). `tipus.py` l'agafa sol; si hi falta algun nom, `ImportError` amb la llista. 2) Tothom importa directament de `muscledecode.model.types`: `tools/synthetic/phantom.py`, `quantification/_types.py`, `tests/unit/processing/r2_helpers.py`, `tests/unit/quantification/r3_quant_helpers.py`. 3) S'esborren `tipus.py`, `_model_stub.py` i `tests/unit/synthetic/test_tipus.py`. | Mitjà (abans alt; vegeu C1, ja resolt) |
-| **P2** | El codi de producció importa de `tools/` (`tools.synthetic.tipus`) | `muscledecode/processing/quantification/_types.py` | Conseqüència de P1 | Jaume | Quan es tregui P1, deixar només `from muscledecode.model.types import …`. El test `test_codi_de_produccio_no_importa_eines_de_proves_excepte_els_tipus_provisionals` s'ha d'endurir (cap import de `tools.`) | Mitjà: viola les regles de capes (7.1) i `tools/` no hauria d'anar a l'hospital |
-| **P3** | 4 codis `no_avaluable` inventats: `MASCARA_NO_IDENTIFICABLE`, `MASCARA_INSUFICIENT`, `VALORS_NO_FINITS`, `DISTRIBUCIO_UNIMODAL`. **Rev. 5 (D8):** ara són a `MotiuNoAvaluable` i a l'esquema, marcats a `MOTIUS_PROVISIONALS`; `_codis.py` esborrat | `muscledecode/model/types.py`, `model/schema/fingerprint.schema.json` | L'esquema JSON de [PS] (12 codis) no el tenim; la secció 8.1 només en té 5 | Pol passa l'esquema; Jaume substitueix | Quan arribi l'esquema de [PS]: substituir cada codi pel codi oficial que hi correspongui, treure'l de `MOTIUS_PROVISIONALS`, de l'`enum` de l'esquema i de `_model_stub.py`, i actualitzar `test_codis_provisionals_son_strings_estables` | Mitjà: l'informe pot mostrar un codi que no és de [PS] (el test el marca com a provisional) |
+| ~~**P1**~~ | Còpia provisional dels tipus | `muscledecode/model/types.py` | Resolt | Jaume | JA-5 ha eliminat la còpia i els imports provisionals. | Resolt |
+| ~~**P2**~~ | Dependència de `tools` al paquet | `muscledecode/` | Resolt | Jaume | El test `test_el_paquet_no_importa_tools` comprova tots els mòduls. La demo carrega el generador del paquet. | Resolt |
+| **P3** | 4 codis `no_avaluable` inventats: `MASCARA_NO_IDENTIFICABLE`, `MASCARA_INSUFICIENT`, `VALORS_NO_FINITS`, `DISTRIBUCIO_UNIMODAL`. **Rev. 5 (D8):** ara són a `MotiuNoAvaluable` i a l'esquema, marcats a `MOTIUS_PROVISIONALS`; `_codis.py` esborrat | `muscledecode/model/types.py`, `model/schema/fingerprint.schema.json` | L'esquema JSON de [PS] (12 codis) no el tenim; la secció 8.1 només en té 5 | Pol passa l'esquema; Jaume substitueix | Quan arribi l'esquema de [PS]: substituir cada codi pel codi oficial que hi correspongui, treure'l de `MOTIUS_PROVISIONALS`, de l'`enum` de l'esquema, i actualitzar `test_codis_provisionals_son_strings_estables` | Mitjà: l'informe pot mostrar un codi que no és de [PS] (el test el marca com a provisional) |
 | **P4** | Definició de focus: components connexos 2D per tall, connectivitat 8, `n_focus` = total de tots els talls, `focus_max_mm2` = el més gran | `quantification/fat_t1.py` (`_focus`) | [PS] només dona els noms `n_focus` i `focus_max_mm2` en un exemple | Pol confirma la definició de [PS] | Canviar `_focus` i el text de `params_focus["definicio"]`. Ajustar `test_focus_*` | Mitjà: el valor canvia molt segons la definició |
 | **P5** | Ĩ calculada amb les màscares de veritat del fantoma; I_fons = mediana del fons del tall | `tools/synthetic/relativa.py` | La normalització de producció (5.6) és de R2 i encara no existeix | Pol fa `relative_intensity_t1` | Quan existeixi, els tests de R3 la poden fer servir amb les referències de la segmentació. `relativa.py` es pot quedar com a eina de proves | Baix (només afecta proves). Vegeu C5 sobre mitjana/mediana del fons |
 | **P6** | `ResultatGreixT1` en lloc de `dict[str, Mesura]` | `quantification/fat_t1.py` | Calia retornar el mapa de probabilitat (en memòria), el retall i la fracció per tall | Jordi (fingerprint) | O s'accepta `ResultatGreixT1` (les mesures són a `.mesures`), o es canvia la proposta de 9.3. Decidir-ho abans d'escriure `build_fingerprint` | Mitjà: el fingerprint espera un `dict` |
@@ -100,7 +99,7 @@ Coses que falten o que estan malament, encara que ara no fallin.
 
 | ID | Entre | Problema | Proposta |
 |---|---|---|---|
-| ~~**C1**~~ | Tothom ↔ `model` (R4). Rev. 3: també `io` del Joan (`muscledecode/io/_model.py`) passa per `tipus.py`, i s'hi ha afegit `Study` (secció 8.2) | ~~Els `try/except ImportError` canviaven en silenci al stub si faltava un nom; es podien barrejar dos jocs de tipus (`is` fallaria)~~ | **Resolt (rev. 2):** tots els consumidors (fantoma, quantificació, ajudes de tests de R2 i R3) passen per `tools/synthetic/tipus.py`, que agafa el `model` real si existeix i **falla amb `ImportError`** si hi falta algun nom. Provat amb un `model` fals complet i incomplet (`test_tipus.py`). ⚠ `r2_helpers.py` és del Pol: que ho revisi |
+| ~~**C1**~~ | Tothom ↔ `model` | Barreja de dos jocs de tipus | Resolt a JA-5. El fantoma, la lectura d'estudis i la quantificació comparteixen `muscledecode.model.types`. |
 | **C2** | R2 ↔ R4 | `mask_to_geometry(mask, target, shape)` necessita `shape` perquè `Geometry` no porta la mida de la graella | Decidir si `Geometry` porta `shape` (canvi de contracte, PR `r4/model-…` revisada pels quatre) o si s'accepta la signatura del Pol |
 | **C3** | R2 ↔ R4 | `FusedVolume` i `QCReport` tenen camps extra respecte de la proposta 9.2 (`talls_per_estacio`, `residu_z_mm`, `ajust_intensitat`, `moviment_detall`; `metriques`, `no_avaluat`, `parametres`) | Acceptar-los (tenen valor per defecte i són traçabilitat) i reflectir-los al document mestre |
 | **C4** | R3 ↔ R4 | `fat_t1` retorna `ResultatGreixT1` (P6) | Vegeu P6 |
@@ -174,7 +173,7 @@ Les de la secció 15.1 del document mestre continuen obertes. Les que afecten di
 
 ### Jordi (R4) — el més urgent: bloqueja la integració de tothom
 
-- [ ] `muscledecode/model/types.py` amb els noms de `tools/synthetic/tipus.NOMS` (P1). Fixar-hi la convenció de geometria (C14). Pots comprovar la compatibilitat amb `python -m pytest tests/unit/synthetic/test_tipus.py`.
+- [x] Model compartit i convenció de geometria disponibles a `muscledecode/model/types.py` (P1).
 - [ ] Decidir com es guarden les màscares (C16).
 - [ ] Decidir `shape` a `Geometry` (C2), `"sintetic"` a `FontMascara` (P8) i la direcció de fase a `SeriesInfo` (C7).
 - [ ] `pyproject.toml` amb `pythonpath = ["."]` (A1), dependències (A2), GitHub Action Linux + Windows (A3).
@@ -203,7 +202,7 @@ Les de la secció 15.1 del document mestre continuen obertes. Les que afecten di
 
 - [ ] Proposar D1 a l'equip i, quan es decideixi, canviar els valors per defecte (P7).
 - [ ] Substituir els codis provisionals quan arribi l'esquema (P3) i la definició de focus (P4).
-- [ ] Quan arribi `model`: canviar els imports i esborrar `tipus.py` i el stub (P1, P2).
+- [x] Importar els tipus compartits i eliminar la còpia provisional (P1, P2, JA-5).
 - [ ] Següent: `domain/grading` (Mercuri; bloquejat per D4), distribució espacial, volum i asimetria.
 - [x] ~~Tornar a pujar el document mestre al projecte (A6) i actualitzar el document de branques (A9).~~
 

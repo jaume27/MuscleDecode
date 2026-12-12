@@ -27,7 +27,7 @@ carpeta DICOM (només lectura)
 ```
 
 - `io` no importa `processing`, `domain` ni Qt. Els connecta `app` (pròxima tasca de R1).
-- Els tipus surten de `muscledecode.model.types` quan R4 els publiqui. Mentrestant, `io/_model.py` fa servir la còpia provisional de R3 (`tools/synthetic/_model_stub.py`). Aquesta còpia no porta `Study`, així que `_model.py` el defineix amb els camps de 8.2 fins que arribi `model`.
+- `io/_model.py` reexporta els tipus de `muscledecode.model.types`, inclòs `Study`.
 
 ---
 
@@ -181,5 +181,5 @@ python -m pytest tests/security -q      # només el test de no escriptura
 | dcm2niix | Escriu fitxers | Autorització d'un espai temporal (⚠ PENDENT) | pydicom en memòria |
 | `gruix_tall_mm` desconegut | `SeriesInfo.gruix_tall_mm` és `float` a 8.2, però un gruix absent no es pot inventar (C8) | R4: `Optional[float]` al contracte | `None` + `GRUIX_ABSENT`; el QC ja ho tracta com a desconegut |
 | Hook de pre-commit (A4) que bloquegi `.dcm`, `.nii*` i fitxers grans | Fora de l'abast d'aquesta branca (lectura + test de no escriptura) | Una branca `r1/…` pròpia | El `.gitignore` ja els exclou |
-| Tipus de `model` i `pyproject.toml` | `r4/model-types` no és a `main` | Que R4 els publiqui (amb les dependències `pydicom`, `pylibjpeg`, `pylibjpeg-libjpeg`) | Còpia provisional de R3 + `Study` local a `io/_model.py` |
+| `pyproject.toml` | Pendent d'integrar JR-1 | Confirmar les dependències de lectura amb R4 | Tipus compartits disponibles des de JA-5 |
 | GitHub Action amb `pytest` (regla 5) | Ningú l'ha creada encara, i `.github/` no és de cap rol | Acord de l'equip | Els tests es passen en local |

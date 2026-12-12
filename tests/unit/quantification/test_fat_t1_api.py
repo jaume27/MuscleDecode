@@ -9,9 +9,8 @@ import pytest
 
 from muscledecode.processing.quantification import (CLAUS, METODES, AjustT1, ResultatGreixT1, ajusta_gmm_t1,
                                                     fat_t1, fat_t1_tots)
-from muscledecode.model.types import MOTIUS_PROVISIONALS, MotiuNoAvaluable
+from muscledecode.model.types import MOTIUS_PROVISIONALS, Estat, Mesura, MotiuNoAvaluable, SequenceClass
 from muscledecode.model.validate import load_schema
-from muscledecode.processing.quantification._types import Estat, Mesura, SequenceClass
 from r3_quant_helpers import RECOMANADA, fantoma_rel, geometria, mascara, volum
 
 PARAMS = {"llindar": dict(llindar=0.65), "midgrey": dict(radi_mm=3.0, constant_c=0.0, finestra="quadrada")}
@@ -146,6 +145,30 @@ def test_afi_diferent_dona_error():
     mk2 = dataclasses.replace(mk, geometry=geometria(spacing_xy=(0.9, 0.9)))
     with pytest.raises(ValueError, match="afins"):
         fat_t1(rel, mk2, focus_min_mm2=0.0)
+
+
+@pytest.mark.parametrize("spacing", [(1.0001, 1, 5), (1, 0.9, 5), (1, 1, 4)])
+def test_mateix_afi_amb_espaiat_diferent_es_rebutja(spacing):
+    rel, mk = cas_simple()
+    mk = dataclasses.replace(mk, geometry=dataclasses.replace(mk.geometry, spacing_mm=spacing))
+    with pytest.raises(ValueError, match="spacing_mm"):
+        fat_t1(rel, mk, focus_min_mm2=0.0)
+    with pytest.raises(ValueError, match="spacing_mm"):
+        fat_t1_tots(rel, {mk.muscle.id_regio: mk}, focus_min_mm2=0.0)
+
+
+def test_espaiat_compartit_incoherent_amb_afi_es_rebutja():
+    rel, mk = cas_simple()
+    g = dataclasses.replace(rel.geometry, spacing_mm=(1, 1, 7))
+    with pytest.raises(ValueError, match="spacing_mm"):
+        fat_t1(dataclasses.replace(rel, geometry=g), dataclasses.replace(mk, geometry=g), focus_min_mm2=0.0)
+
+
+def test_espaiat_amb_arrodoniment_numeric_es_compatible():
+    rel, mk = cas_simple()
+    g = dataclasses.replace(mk.geometry, spacing_mm=(1.0000001, 1, 5))
+    r = fat_t1(rel, dataclasses.replace(mk, geometry=g), focus_min_mm2=0.0)
+    assert r.mesures["fraccio_area_greix_t1"].estat is Estat.AVALUABLE
 
 
 def test_volum_no_3d_dona_error():

@@ -2,10 +2,8 @@
 
 Ĩ(x) = (I(x) − I_fons) / (mediana del greix subcutani del mateix tall − I_fons)   [secció 5.6]
 
-⚠ No és la implementació de producció: Ĩ és feina de R2 (Pol), que farà servir les referències
-de la segmentació. Aquí es fan servir les màscares de veritat del fantoma (`veritat["referencies"]`)
-perquè R3 pugui provar la quantificació abans que existeixi. I_fons = mediana del fons del tall
-(decisió d'aquesta eina de proves; el document no diu si és mitjana o mediana).
+Referència independent per contrastar la intensitat relativa de R2. Les dues medianes
+es calculen amb els vòxels finits de les màscares de veritat de cada tall.
 """
 from __future__ import annotations
 
@@ -21,13 +19,16 @@ def relativa_des_de_veritat(imatge, veritat: dict):
     greix = np.asarray(veritat["referencies"]["greix_subcutani"], dtype=bool)
     out = np.full(d.shape, np.nan)
     for k in range(d.shape[0]):
-        if not fons[k].any() or not greix[k].any():
+        finits = np.isfinite(d[k])
+        vf = d[k][fons[k] & finits]
+        vg = d[k][greix[k] & finits]
+        if not vf.size or not vg.size:
             continue
-        i_fons = float(np.median(d[k][fons[k]]))
-        i_greix = float(np.median(d[k][greix[k]]))
+        i_fons = float(np.median(vf))
+        i_greix = float(np.median(vg))
         if i_greix - i_fons <= 0:
             continue
-        out[k] = (d[k] - i_fons) / (i_greix - i_fons)
+        out[k][finits] = (d[k][finits] - i_fons) / (i_greix - i_fons)
     data = out.astype(np.float32)
     data.flags.writeable = False
     return dataclasses.replace(imatge, data=data, es_original=False,
