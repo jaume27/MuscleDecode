@@ -7,7 +7,10 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Mapping
 
-DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[2] / "config" / "default.yaml"
+_PACKAGE = Path(__file__).resolve().parents[1]
+DEFAULT_CONFIG_PATH = _PACKAGE / "_defaults" / "default.yaml"
+if not DEFAULT_CONFIG_PATH.is_file():
+    DEFAULT_CONFIG_PATH = _PACKAGE.parent / "config" / "default.yaml"
 
 
 class ConfigError(ValueError):
