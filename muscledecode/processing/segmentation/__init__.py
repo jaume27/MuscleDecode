@@ -1,14 +1,23 @@
 """R2 · Segmentació (secció 9.2 del document mestre).
 
-De moment només hi ha ``ExpertImportSegmenter`` (importació de contorns experts, 11.1). Els
-segmentadors automàtics (preentrenat, assistit, compartiments) depenen de la pregunta Q4.
+``ExpertImportSegmenter`` (importació de contorns experts, 11.1) i ``CompartmentSegmenter`` (pla B
+clàssic per compartiments de cuixa, PO-5). Els segmentadors preentrenat i assistit depenen de Q4.
 """
 
 from .base import SegmentationError, SegmentationResult, Segmenter
+from .compartments import COMPARTIMENTS_CUIXA, DEFAULT_COMPARTMENT_PARAMS, CompartmentSegmenter
+from .confidence import LLINDAR_REVISIO, plausibilitat_mascara, requereix_revisio, segmentation_confidence
 from .expert_import import FONTS_ACCEPTADES, ExpertImportSegmenter
 from .references import DEFAULT_REFERENCE_PARAMS, REFERENCIES_REQUERIDES, referencies_automatiques
 
 __all__ = [
+    "COMPARTIMENTS_CUIXA",
+    "CompartmentSegmenter",
+    "DEFAULT_COMPARTMENT_PARAMS",
+    "LLINDAR_REVISIO",
+    "plausibilitat_mascara",
+    "requereix_revisio",
+    "segmentation_confidence",
     "DEFAULT_REFERENCE_PARAMS",
     "REFERENCIES_REQUERIDES",
     "referencies_automatiques",

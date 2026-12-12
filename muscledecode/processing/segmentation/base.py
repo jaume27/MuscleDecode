@@ -41,6 +41,8 @@ class SegmentationResult:
     landmarks: Landmarks = field(default_factory=Landmarks)
     # Ampliació de R2 (PO-2): d'on surt cada referència, "context" (lliurada) o "automatica".
     origen_referencies: dict[str, str] = field(default_factory=dict)
+    # tall → motiu, per als talls que un segmentador automàtic no ha pogut segmentar (p. ex. SENSE_FEMUR)
+    talls_sense_segmentacio: dict[int, str] = field(default_factory=dict)
 
 
 @runtime_checkable

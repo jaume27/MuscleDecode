@@ -1,0 +1,308 @@
+"""Pla B: segmentació clàssica de la cuixa per compartiments (secció 9.2 [RD]; PO-5).
+
+Quan la segmentació múscul a múscul no és fiable o no està autoritzada (Q4), es segmenten els tres
+compartiments de la cuixa: **anterior, medial i posterior**. Mètode, per tall i per cuixa (tot en
+memòria, sense dependències noves):
+
+1. **Cuixes:** els dos components més grans del cos (`body_mask`). La de x RAS+ més gran és la dreta
+   (lateralitat sempre des de l'afí). Un tall amb una sola cuixa visible no es segmenta.
+2. **Fèmur:** medul·la (greix brillant) tancada, que no toca la pell, amb un anell fosc al voltant
+   (cortical). Es tria el candidat més fosc al voltant i s'hi afegeix la cortical per dilatació.
+   Sense fèmur, el tall no es segmenta (el centre dels sectors seria arbitrari).
+3. **Envolupant muscular** = cuixa menys el greix subcutani. El gruix del subcutani es mesura en 180
+   raigs des del centre del fèmur: és el tram brillant que comença a la pell. Després es pren el
+   quantil 25 en una finestra circular de ≈ 120°. Un raig que entra en un múscul greixós dona un tram
+   massa llarg i el quantil el descarta, així que el múscul (patologia) **no** s'esborra (9.2: «un
+   múscul greixós continua sent múscul»). S'hi afegeix l'envolupant convexa del teixit fosc (múscul
+   no greixós, components ≥ 50 mm²) per recuperar els músculs separats de la pell per greix
+   intermuscular quan la fàscia no es veu.
+4. **Sectors** al voltant del fèmur, amb l'angle φ mesurat des de l'eix anterior cap a medial (a la
+   dreta medial és −x; a l'esquerra, +x). Les fronteres segueixen els septes intermusculars, que
+   surten de la línia aspra (posterior del fèmur): anterior [−105°, 90°), medial [90°, 160°),
+   posterior la resta. **PROPOSTA**: no hi ha cap font que les fixi.
+
+Sortida: una ``MuscleMask`` per compartiment i costat, amb ``id_regio`` ``cuixa.compartiment_<c>.<D|E>``
+i ``compartiment=<c>``, ``font="compartiments"``, ``confianca=None`` i **sempre**
+``revisio_requerida=True``. Referències: ``femur`` (detectat) i ``greix_subcutani``, ``fons`` i ``cos``
+(`referencies_automatiques`, PO-2).
+
+Limitacions: les fronteres són sectors rectes, no septes reals. L'envolupant inclou el greix
+intermuscular, que puja la fracció de greix per compartiment. Només serveix per a l'estació de cuixa.
+Els identificadors ``compartiment_*`` no són a `model/labels.py`: cal acordar-ho amb R4 abans que el
+fingerprint els accepti.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any, Mapping, Optional
+
+import numpy as np
+from scipy import ndimage
+from skimage.filters import threshold_otsu
+from skimage.morphology import convex_hull_image
+
+from muscledecode.model.types import ImageVolume, MuscleId, MuscleMask
+
+from ..preproc.bias import body_mask
+from ..preproc.landmarks import Landmarks
+from .base import SegmentationError, SegmentationResult
+from .references import referencies_automatiques
+
+COMPARTIMENTS_CUIXA: tuple[str, ...] = ("anterior", "medial", "posterior")
+
+DEFAULT_COMPARTMENT_PARAMS: dict[str, Any] = {
+    "frontera_anterior_medial_graus": 90.0,     # PROPOSTA
+    "frontera_medial_posterior_graus": 160.0,   # PROPOSTA
+    "frontera_posterior_anterior_graus": -105.0,  # PROPOSTA
+    "n_raigs": 180,                  # PROPOSTA (2° per raig)
+    "finestra_raigs": 61,            # PROPOSTA (≈ 122°)
+    "quantil_gruix": 25.0,           # PROPOSTA: el subcutani és el tram brillant més curt
+    "pas_raig_mm": 0.5,              # PROPOSTA (meitat d'un píxel de 1 mm)
+    "vora_pell_mm": 3.0,             # PROPOSTA: el tram brillant ha de començar a ≤ 3 mm de la pell
+    "cortical_mm": 3.0,              # PROPOSTA (cortical adulta ≈ 2–3 mm)
+    "area_min_cuixa_mm2": 1000.0,    # PROPOSTA
+    "area_medul_la_mm2": (20.0, 2000.0),  # PROPOSTA
+    "fraccio_min_raigs_valids": 0.3,  # PROPOSTA
+    "area_min_component_fosc_mm2": 50.0,  # PROPOSTA: deixa fora vasos del subcutani (safena)
+}
+
+_ETIQUETA_BASE = 900  # etiquetes de màscara dels compartiments (fora del rang dels músculs)
+
+
+def _circular_quantile(t: np.ndarray, w: int, q: float) -> np.ndarray:
+    """Quantil ``q`` (0–100) en una finestra circular de ``w`` raigs, ignorant els NaN."""
+    n = t.size
+    h = w // 2
+    idx = (np.arange(n)[:, None] + np.arange(-h, h + 1)[None, :]) % n
+    win = t[idx]
+    out = np.full(n, np.nan)
+    ok = np.isfinite(win).any(axis=1)
+    if ok.any():
+        out[ok] = np.nanpercentile(win[ok], q, axis=1)
+    return out
+
+
+def _fill_circular(t: np.ndarray) -> np.ndarray:
+    ok = np.isfinite(t)
+    if ok.all() or not ok.any():
+        return t
+    n = t.size
+    x = np.arange(n)
+    xp = np.concatenate([x[ok] - n, x[ok], x[ok] + n])
+    fp = np.tile(t[ok], 3)
+    return np.interp(x, xp, fp)
+
+
+class _Pla:
+    """Geometria d'un tall: índexs ↔ mm RAS en el pla."""
+
+    def __init__(self, affine: np.ndarray, shape: tuple[int, int]):
+        self.a = affine[:2, :2]  # columnes: x (i, columna) i y (j, fila) → (x, y) RAS
+        self.shape = shape
+        self.inv = np.linalg.inv(self.a)
+
+    def to_index(self, dx_ras: np.ndarray, dy_ras: np.ndarray, ci: float, cj: float):
+        di, dj = self.inv @ np.vstack([dx_ras.ravel(), dy_ras.ravel()])
+        return (cj + dj).reshape(dx_ras.shape), (ci + di).reshape(dx_ras.shape)
+
+
+def _femur(img: np.ndarray, cuixa: np.ndarray, thr: float, area_px: float, p: Mapping[str, Any],
+           px_mm: float) -> Optional[np.ndarray]:
+    """Fèmur (medul·la + cortical) d'una cuixa, o ``None``."""
+    interior = ndimage.binary_erosion(cuixa, iterations=2)
+    brillant = cuixa & (img > thr)
+    lab, n = ndimage.label(brillant)
+    if n == 0:
+        return None
+    amin, amax = (a / area_px for a in p["area_medul_la_mm2"])
+    n_cort = max(1, int(round(float(p["cortical_mm"]) / px_mm)))
+    millor, millor_fosc = None, None
+    mides = np.bincount(lab.ravel())
+    for c in range(1, n + 1):
+        if not amin <= mides[c] <= amax:
+            continue
+        reg = lab == c
+        if (reg & ~interior).any():  # toca la pell: és greix subcutani, no medul·la
+            continue
+        anell = ndimage.binary_dilation(reg, iterations=n_cort) & ~reg & cuixa
+        if not anell.any() or (ndimage.binary_dilation(reg, iterations=n_cort) & ~cuixa).any():
+            continue
+        fosc = float(np.median(img[anell]))
+        if fosc < thr and (millor_fosc is None or fosc < millor_fosc):
+            millor, millor_fosc = reg, fosc
+    if millor is None:
+        return None
+    return ndimage.binary_dilation(millor, iterations=n_cort) & cuixa
+
+
+def _envolupant(img: np.ndarray, cuixa: np.ndarray, femur: np.ndarray, thr: float, pla: _Pla,
+                lat_sign: float, p: Mapping[str, Any]) -> Optional[tuple[np.ndarray, np.ndarray]]:
+    """(envolupant muscular, angle φ en graus per píxel) d'una cuixa, o ``None``."""
+    cj, ci = (float(v) for v in np.argwhere(femur).mean(axis=0))
+    n_r = int(p["n_raigs"])
+    pas = float(p["pas_raig_mm"])
+    th = np.linspace(-math.pi, math.pi, n_r, endpoint=False)
+    # φ = 0 anterior (+y RAS), creix cap a medial (−lat_sign · x RAS)
+    dir_x = -lat_sign * np.sin(th)
+    dir_y = np.cos(th)
+    rmax = math.hypot(*(s * float(np.linalg.norm(pla.a[:, k])) for k, s in enumerate(pla.shape[::-1])))
+    rr = np.arange(0.0, rmax, pas)
+    jj, ii = pla.to_index(dir_x[:, None] * rr[None, :], dir_y[:, None] * rr[None, :], ci, cj)
+    ji = np.rint(jj).astype(np.intp)
+    iI = np.rint(ii).astype(np.intp)
+    dins_img = (ji >= 0) & (ji < pla.shape[0]) & (iI >= 0) & (iI < pla.shape[1])
+    jc, ic = np.clip(ji, 0, pla.shape[0] - 1), np.clip(iI, 0, pla.shape[1] - 1)
+    dins = dins_img & cuixa[jc, ic]
+    brill = img[jc, ic] > thr
+    os_ = femur[jc, ic]
+
+    R = np.full(n_r, np.nan)
+    t = np.full(n_r, np.nan)
+    vora = float(p["vora_pell_mm"])
+    for k in range(n_r):
+        fora = np.flatnonzero(~dins[k] & (rr > 0))
+        last = (fora[0] - 1) if fora.size else rr.size - 1
+        if last <= 0:
+            continue
+        R[k] = rr[last]
+        # cap endins des de la pell: primer tram brillant que comença a ≤ vora mm de la pell
+        seg = np.arange(last, -1, -1)
+        b = brill[k, seg]
+        dist = R[k] - rr[seg]
+        inici = np.flatnonzero(b & (dist <= vora))
+        if inici.size == 0:
+            continue
+        s0 = inici[0]
+        fi = np.flatnonzero(~b[s0:])
+        if fi.size == 0:
+            continue
+        e = s0 + fi[0]
+        if os_[k, seg[e]] or os_[k, seg[max(e - 1, 0)]]:
+            continue  # brillant fins a l'os: múscul greixós o greix intermuscular continu
+        t[k] = dist[e]
+    valids = np.isfinite(t)
+    if valids.mean() < float(p["fraccio_min_raigs_valids"]):
+        return None
+    # Els raigs on el tram brillant continua dins d'un múscul greixós o pel greix intermuscular donen
+    # gruixos massa grans; el subcutani és el tram més curt. Quantil baix en una finestra circular ampla.
+    t_f = _fill_circular(_circular_quantile(t, int(p["finestra_raigs"]), float(p["quantil_gruix"])))
+    R_f = _fill_circular(R)
+    if not np.isfinite(t_f).all() or not np.isfinite(R_f).all():
+        return None
+
+    jg, ig = np.nonzero(cuixa)
+    v = pla.a @ np.vstack([ig - ci, jg - cj])  # (x, y) RAS en mm respecte del fèmur
+    ant, med = v[1], -lat_sign * v[0]
+    r = np.hypot(ant, med)
+    phi = np.arctan2(med, ant)  # mateixa convenció que th
+    pos = (phi + math.pi) / (2 * math.pi) * n_r
+    k0 = np.floor(pos).astype(np.intp) % n_r
+    k1 = (k0 + 1) % n_r
+    f = pos - np.floor(pos)
+    lim = (1 - f) * (R_f[k0] - t_f[k0]) + f * (R_f[k1] - t_f[k1])
+    env = np.zeros_like(cuixa)
+    env[jg, ig] = r < lim
+    # Unió amb l'envolupant convexa del teixit fosc (múscul no greixós): recupera els músculs que
+    # toquen el greix intermuscular quan no es veu la fàscia.
+    fosc = cuixa & (img <= thr) & ~femur
+    lab, n = ndimage.label(fosc)
+    if n:
+        mides = np.bincount(lab.ravel())
+        area_px = abs(float(np.linalg.det(pla.a)))
+        grans = np.flatnonzero(mides * area_px >= float(p["area_min_component_fosc_mm2"]))
+        grans = grans[grans > 0]
+        if grans.size:
+            env |= convex_hull_image(np.isin(lab, grans)) & cuixa
+    env &= ~femur
+    phi_img = np.full(cuixa.shape, np.nan)
+    phi_img[jg, ig] = np.degrees(phi)
+    return env, phi_img
+
+
+class CompartmentSegmenter:
+    """``Segmenter`` clàssic per compartiments de cuixa (vegeu el docstring del mòdul)."""
+
+    def __init__(self, params: Optional[Mapping[str, Any]] = None):
+        self.params = {**DEFAULT_COMPARTMENT_PARAMS, **(params or {})}
+
+    def segment(self, vol: ImageVolume, context: Mapping[str, Any]) -> SegmentationResult:
+        p = self.params
+        d = np.asarray(vol.data, dtype=np.float64)
+        if d.ndim != 3:
+            raise SegmentationError("VOLUM_INVALID", f"s'espera (z, y, x), no {d.shape}")
+        est = getattr(vol.series, "estacio_estimada", None)
+        if est not in (None, "cuixa"):
+            raise SegmentationError("ESTACIO_NO_SUPORTADA", f"el pla B només és per a la cuixa, no per a {est}")
+        aff = np.asarray(vol.geometry.affine_ras, dtype=np.float64)
+        pla = _Pla(aff, d.shape[1:])
+        sx, sy, _ = (float(s) for s in vol.geometry.spacing_mm)
+        area_px, px_mm = sx * sy, min(sx, sy)
+        cos = body_mask(d)
+        finite = np.isfinite(d)
+
+        out = {(c, lat): np.zeros(d.shape, dtype=bool) for c in COMPARTIMENTS_CUIXA for lat in ("D", "E")}
+        femur_all = np.zeros(d.shape, dtype=bool)
+        talls_sense: dict[int, str] = {}
+        f_am = float(p["frontera_anterior_medial_graus"])
+        f_mp = float(p["frontera_medial_posterior_graus"])
+        f_pa = float(p["frontera_posterior_anterior_graus"])
+        for k in range(d.shape[0]):
+            lab, n = ndimage.label(cos[k])
+            if n == 0:
+                talls_sense[k] = "SENSE_COS"
+                continue
+            mides = np.bincount(lab.ravel())[1:]
+            grans = [c + 1 for c in np.argsort(mides)[::-1][:2] if mides[c] * area_px >= float(p["area_min_cuixa_mm2"])]
+            if len(grans) < 2:
+                talls_sense[k] = "UNA_SOLA_CUIXA"
+                continue
+            xs = []
+            for c in grans:
+                j, i = np.argwhere(lab == c).mean(axis=0)
+                xs.append(float(aff[0, 0] * i + aff[0, 1] * j))
+            costats = dict(zip(grans, ("D", "E") if xs[0] > xs[1] else ("E", "D")))
+            for c, lat in costats.items():
+                cuixa = (lab == c) & finite[k]
+                vals = d[k][cuixa]
+                if vals.size < 10 or vals.min() == vals.max():
+                    talls_sense[k] = "CUIXA_SENSE_CONTRAST"
+                    continue
+                thr = float(threshold_otsu(vals))
+                fem = _femur(d[k], cuixa, thr, area_px, p, px_mm)
+                if fem is None:
+                    talls_sense[k] = "SENSE_FEMUR"
+                    continue
+                res = _envolupant(d[k], cuixa, fem, thr, pla, 1.0 if lat == "D" else -1.0, p)
+                if res is None:
+                    talls_sense[k] = "SENSE_ENVOLUPANT"
+                    continue
+                env, phi = res
+                femur_all[k] |= fem
+                with np.errstate(invalid="ignore"):
+                    ant = env & (phi >= f_pa) & (phi < f_am)
+                    med = env & (phi >= f_am) & (phi < f_mp)
+                out[("anterior", lat)][k] = ant
+                out[("medial", lat)][k] = med
+                out[("posterior", lat)][k] = env & ~ant & ~med
+
+        seq = vol.series.sequence
+        masks: dict[str, MuscleMask] = {}
+        for n_c, ((comp, lat), data) in enumerate(sorted(out.items())):
+            mid = MuscleId("cuixa", f"compartiment_{comp}", lat, comp)  # type: ignore[arg-type]
+            data.flags.writeable = False
+            masks[mid.id_regio] = MuscleMask(
+                muscle=mid, data=data, geometry=vol.geometry, font="compartiments",
+                etiqueta_mascara=_ETIQUETA_BASE + n_c, estat="ok" if data.any() else "no_identificable",
+                confianca=None, dice_plecs=None, revisio_requerida=True, sequencia_base=seq,
+            )
+        if not any(m.data.any() for m in masks.values()):
+            raise SegmentationError("SENSE_COMPARTIMENTS", f"cap tall segmentable: {sorted(set(talls_sense.values()))}")
+
+        refs = referencies_automatiques(vol, masks, context.get("params_referencies"))
+        femur_all.flags.writeable = False
+        refs["femur"] = femur_all
+        origen = {k: "automatica" for k in refs}
+        return SegmentationResult(masks=masks, referencies=refs, landmarks=Landmarks(),
+                                  origen_referencies=origen, talls_sense_segmentacio=talls_sense)
+
