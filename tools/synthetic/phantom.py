@@ -39,14 +39,7 @@ from typing import Literal, Optional, get_args
 import numpy as np
 from scipy import ndimage
 
-try:  # contracte definitiu (r4/model-types)
-    from muscledecode.model.types import (  # type: ignore
-        Geometry, ImageVolume, MuscleId, MuscleMask, SequenceClass, SeriesInfo,
-    )
-except ImportError:  # còpia provisional fins que existeixi
-    from ._model_stub import (
-        Geometry, ImageVolume, MuscleId, MuscleMask, SequenceClass, SeriesInfo,
-    )
+from .tipus import Geometry, ImageVolume, MuscleId, MuscleMask, SequenceClass, SeriesInfo  # vegeu tipus.py
 
 VERSIO = "0.3.0"
 
@@ -109,10 +102,15 @@ class PhantomMuscle:
         if not math.isfinite(self.pendent_z):
             raise ValueError(f"{rid}: pendent_z ha de ser finit")
         if self.talls is not None:
-            t = tuple(self.talls)
-            if (len(t) != 2 or any(isinstance(k, bool) or int(k) != k for k in t)
-                    or not (0 <= t[0] < t[1])):
-                raise ValueError(f"{rid}: talls ha de ser (k0, k1) enters amb 0 ≤ k0 < k1 (és {self.talls})")
+            missatge = f"{rid}: talls ha de ser (k0, k1) enters amb 0 ≤ k0 < k1 (és {self.talls!r})"
+            try:
+                t = tuple(self.talls)
+                valid = (len(t) == 2 and not any(isinstance(k, bool) for k in t)
+                         and all(int(k) == k for k in t) and 0 <= t[0] < t[1])
+            except (TypeError, ValueError):
+                valid = False
+            if not valid:
+                raise ValueError(missatge)
             self.talls = (int(t[0]), int(t[1]))
 
 

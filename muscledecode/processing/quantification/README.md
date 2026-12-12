@@ -77,6 +77,7 @@ Opcions de la GMM (decisió de l'equip: implementar-les totes i comparar):
 ## Decisions declarades (detalls d'implementació)
 
 - GMM 1D pròpia (`gmm1d.py`), perquè scikit-learn no pot fixar una mitjana. Els tests la comparen amb scikit-learn.
+- **Rendiment:** amb més de 50 000 vòxels, l'EM es fa sobre un histograma de 4096 bins (recomptes com a pesos). Amb milions de vòxels (dades reals, ajust conjunt), l'EM exacte trigava minuts; ara triga dècimes de segon i les mitjanes coincideixen amb l'EM exacte a ±0,001. `parametres["gmm"]["n_bins"]` diu quin mode s'ha fet servir.
 - **Classificació monòtona:** Ĩ ≤ μ_múscul → múscul; Ĩ ≥ μ_greix → greix.
 - Els vòxels amb Ĩ no finita s'exclouen i es compten a `parametres`.
 - Fracció del múscul = Σ A_k·f_k / Σ A_k ([RD]); amb píxel constant, equival a comptar vòxels.
@@ -87,7 +88,7 @@ Opcions de la GMM (decisió de l'equip: implementar-les totes i comparar):
 
 | Què | On | Quan es treu |
 |---|---|---|
-| Tipus `Mesura`, `Estat`… | `_types.py` → `tools/synthetic/_model_stub.py` | Quan el Jordi fusioni `r4/model-types` |
+| Tipus `Mesura`, `Estat`… | `_types.py` → `tools/synthetic/tipus.py` (agafa `muscledecode.model.types` si existeix i falla si hi falta algun nom; si no, `_model_stub.py`) | Quan el Jordi fusioni `r4/model-types` |
 | Codis `MASCARA_NO_IDENTIFICABLE`, `MASCARA_INSUFICIENT`, `VALORS_NO_FINITS`, `DISTRIBUCIO_UNIMODAL` | `_codis.py` | Quan tinguem l'esquema JSON de [PS] (12 codis) |
 | Definició de focus: components connexos 2D per tall, connectivitat 8, `n_focus` = total, `focus_max_mm2` = el més gran, mida mínima obligatòria | `fat_t1.py` | Quan el Pol confirmi la definició de [PS] |
 | Ĩ dels tests a partir de la veritat del fantoma | `tools/synthetic/relativa.py` | Quan el Pol tingui la normalització (5.6) |
@@ -101,4 +102,4 @@ Opcions de la GMM (decisió de l'equip: implementar-les totes i comparar):
 
 ## Tests
 
-`tests/unit/quantification/` (156 tests): `test_gmm1d.py` (EM, scikit-learn, BIC, mitjana fixa, variància comuna), `test_fat_t1_api.py` (contracte, validació, `no_avaluable`, immutabilitat), `test_fat_t1_metodes.py` (resultats exactes a mà, MidGrey, focus), `test_fat_t1_fantoma.py` (exactitud, patrons, gradients, errors de contorn), `test_fat_t1_seguretat.py` (no escriu ni obre la xarxa), `test_integracio_r2_r3.py` (fusió i QC del Pol + greix T1).
+`tests/unit/quantification/` (167 tests): `test_gmm1d.py` (EM, scikit-learn, BIC, mitjana fixa, variància comuna), `test_fat_t1_api.py` (contracte, validació, `no_avaluable`, immutabilitat), `test_fat_t1_metodes.py` (resultats exactes a mà, MidGrey, focus), `test_fat_t1_fantoma.py` (exactitud, patrons, gradients, errors de contorn), `test_fat_t1_seguretat.py` (no escriu ni obre la xarxa), `test_integracio_r2_r3.py` (fusió i QC del Pol + greix T1).

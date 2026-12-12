@@ -49,7 +49,7 @@ Res d'aquest mòdul escriu al disc.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Literal, Mapping, Optional
 
 import numpy as np
@@ -197,6 +197,8 @@ def _valida_parametres(metode, abast, ancorar_greix, focus_min_mm2, connectivita
         raise ValueError("focus_min_mm2 és obligatori i ha de ser ≥ 0 (no té valor per defecte)")
     if connectivitat_focus not in (4, 8):
         raise ValueError("connectivitat_focus ha de ser 4 o 8")
+    if isinstance(focus_min_mm2, bool):
+        raise ValueError("focus_min_mm2 ha de ser un número, no bool")
     if isinstance(min_voxels, bool) or int(min_voxels) != min_voxels or min_voxels < 1:
         raise ValueError("min_voxels ha de ser un enter ≥ 1")
     if metode == "llindar" and (llindar is None or not math.isfinite(llindar)):
@@ -239,8 +241,8 @@ def ajusta_gmm_t1(valors: np.ndarray, *, abast: str = "muscul", ancorar_greix: b
 def _midgrey(rel: np.ndarray, talls: np.ndarray, spacing_xy: tuple[float, float], radi_mm: float,
              constant_c: float, finestra: str) -> np.ndarray:
     """Mapa booleà (z, y, x) de greix per MidGrey, només als talls indicats."""
-    rx = max(int(round(radi_mm / spacing_xy[0])), 0)
-    ry = max(int(round(radi_mm / spacing_xy[1])), 0)
+    rx = max(round(radi_mm / spacing_xy[0]), 0)
+    ry = max(round(radi_mm / spacing_xy[1]), 0)
     yy, xx = np.mgrid[-ry:ry + 1, -rx:rx + 1]
     if finestra == "circular":
         peu = (xx / max(rx, 1e-9)) ** 2 + (yy / max(ry, 1e-9)) ** 2 <= 1.0 if (rx and ry) else np.ones_like(xx, bool)
@@ -301,6 +303,8 @@ def fat_t1(rel: ImageVolume, mask: MuscleMask, metode: Metode = "gmm2", *,
         raise ValueError("abast='conjunt' necessita `ajust` (fes servir fat_t1_tots o ajusta_gmm_t1)")
     if not isinstance(variancia_comuna, bool):
         raise ValueError("variancia_comuna ha de ser bool")
+    if ajust is not None and abast != "conjunt":
+        raise ValueError("`ajust` només s'accepta amb abast='conjunt' (amb 'muscul' es calcula per a cada múscul)")
     if ajust is not None and (ajust.ancorat != ancorar_greix or ajust.variancia_comuna != variancia_comuna):
         raise ValueError("`ajust` no coincideix amb `ancorar_greix` / `variancia_comuna`")
 
@@ -409,10 +413,10 @@ def fat_t1(rel: ImageVolume, mask: MuscleMask, metode: Metode = "gmm2", *,
         "fraccio_area_greix_t1": Mesura(valor=fraccio, unitat="%", metode=_DESCRIPCIO[metode],
                                         parametres=params, criteri_ref=list(CRITERI_REF), **comuns),
         "n_focus": Mesura(valor=float(n_focus), unitat="focus", metode="Components connexos del mapa de greix (provisional)",
-                          parametres=params_focus, **comuns),
+                          parametres=dict(params_focus), **comuns),
         "focus_max_mm2": Mesura(valor=float(focus_max), unitat="mm2",
                                 metode="Àrea del focus de greix més gran (provisional)",
-                                parametres=params_focus, **comuns),
+                                parametres=dict(params_focus), **comuns),
     }
     prob = np.where(mc, prob, np.nan).astype(np.float32)
     return ResultatGreixT1(rid, mesures, prob_greix=_readonly(prob), retall=sl,
