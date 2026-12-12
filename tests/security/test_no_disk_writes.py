@@ -70,7 +70,8 @@ def _hook(event, args):
 '''
 
 
-def run_guarded(body: str, *, study: Path, home: Path, allowed_dir: Optional[Path] = None) -> subprocess.CompletedProcess:
+def run_guarded(body: str, *, study: Path, home: Path, allowed_dir: Optional[Path] = None,
+                pre_imports: str = "", extra_env: Optional[dict] = None) -> subprocess.CompletedProcess:
     """Executa `body` en un procés net: primer els imports, després el hook, després `body`."""
     allowed = None if allowed_dir is None else os.path.realpath(allowed_dir)
     code = "\n".join([
@@ -84,6 +85,7 @@ def run_guarded(body: str, *, study: Path, home: Path, allowed_dir: Optional[Pat
         "from muscledecode.app import Session, EventBus, OpenStudy, RunAnalysis, CloseStudy, load_config",
         "from muscledecode.io import synthetic_ref",
         "CONFIG = load_config()",
+        textwrap.dedent(pre_imports),
         GUARD.format(allowed=allowed),
         "sys.addaudithook(_hook)",
         f"STUDY_ROOT = {str(study.parent)!r}",
@@ -96,6 +98,7 @@ def run_guarded(body: str, *, study: Path, home: Path, allowed_dir: Optional[Pat
         "TMPDIR": str(home / "tmp"),
         "PYTHONDONTWRITEBYTECODE": "1",
         "PYTHONNOUSERSITE": "1",
+        **(extra_env or {}),
     }
     return subprocess.run([sys.executable, "-I", "-B", "-c", code], cwd=home, capture_output=True,
                           text=True, env=env, timeout=600)
@@ -172,6 +175,52 @@ def test_app_use_cases_write_nothing(synthetic_study, home):
     assert "MUSCLEDECODE_ESCRIPTURA_PROHIBIDA" not in r.stderr, r.stderr[-3000:]
     assert r.returncode == 0 and r.stdout.strip().endswith("OK app"), r.stderr[-3000:]
     assert _snapshot(synthetic_study.parent) == before
+    assert [p for p in home.rglob("*") if p.is_file()] == []
+
+
+UI_IMPORTS = """
+from PySide6.QtWidgets import QApplication
+import pyqtgraph as pg
+from muscledecode.ui.app_window import AppWindow
+from muscledecode.ui.main import build_refs
+"""
+
+UI_PIPELINE = """
+import time
+pg.setConfigOptions(imageAxisOrder="row-major")
+app = QApplication([])
+w = AppWindow(build_refs(__import__("pathlib").Path(STUDY_ROOT), demo=True))
+w.show()
+
+def wait():
+    t0 = time.time()
+    while w.presenter.busy and time.time() - t0 < 120:
+        app.processEvents(); time.sleep(0.01)
+    for _ in range(10):
+        app.processEvents()
+
+for row in (0, 3):                          # estudi sintètic i estudi DICOM (JPEG Lossless)
+    w.study_list.list.setCurrentRow(row)
+    w.study_list._open(); wait()
+    w.review.analyze_button.click(); wait()
+    assert w.session.qc is not None, w.review.qc_text.toPlainText()
+    w.review.viewer.set_slice(3); app.processEvents()
+w.close()
+assert not w.session.is_open
+print("OK ui")
+"""
+
+
+def test_ui_writes_nothing(synthetic_study, home):
+    pytest.importorskip("PySide6.QtWidgets")
+    pytest.importorskip("pyqtgraph")
+    before = _snapshot(synthetic_study.parent)
+    r = run_guarded(UI_PIPELINE, study=synthetic_study, home=home, pre_imports=UI_IMPORTS,
+                    extra_env={"QT_QPA_PLATFORM": "offscreen"})
+    assert "MUSCLEDECODE_ESCRIPTURA_PROHIBIDA" not in r.stderr, r.stderr[-3000:]
+    assert r.returncode == 0 and r.stdout.strip().endswith("OK ui"), r.stderr[-3000:]
+    assert _snapshot(synthetic_study.parent) == before
+    # Qt escriu des de C++ (l'audit hook no ho veu): com a mínim, res a HOME (caches, preferències)
     assert [p for p in home.rglob("*") if p.is_file()] == []
 
 

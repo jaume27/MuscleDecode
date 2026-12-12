@@ -1,0 +1,113 @@
+"""`ui` amb Qt en mode offscreen: obrir, analitzar (en un worker), veure contorns i tancar.
+
+Prova de la secció 9.1: «UI: obrir/tancar estudi i comprovar que Session queda buida».
+"""
+from __future__ import annotations
+
+import os
+import threading
+import time
+
+import numpy as np
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+pg = pytest.importorskip("pyqtgraph")
+
+from muscledecode.io import StudyRef, synthetic_ref  # noqa: E402
+from muscledecode.ui.app_window import AppWindow  # noqa: E402
+from muscledecode.ui.main import build_refs  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    pg.setConfigOptions(imageAxisOrder="row-major")
+    return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+
+@pytest.fixture
+def win(qapp):
+    w = AppWindow(build_refs(None, demo=True))
+    w.show()
+    yield w
+    w.presenter.pool.wait()
+    w.close()
+
+
+def _wait(qapp, presenter, timeout=60.0):
+    t0 = time.time()
+    while presenter.busy:
+        qapp.processEvents()
+        time.sleep(0.005)
+        assert time.time() - t0 < timeout, "la tasca no ha acabat"
+    for _ in range(10):
+        qapp.processEvents()
+
+
+def test_demo_lists_pseudonyms_only(win):
+    items = [win.study_list.list.item(i).text() for i in range(win.study_list.list.count())]
+    assert items == ["sintetic_00", "sintetic_01", "sintetic_02"]
+    assert not win.review.analyze_button.isEnabled()
+
+
+def test_open_analyze_contours_and_close(qapp, win):
+    p = win.presenter
+    win.study_list._open()
+    assert p.busy                                    # la lectura va al worker, no al fil gràfic
+    _wait(qapp, p)
+    assert win.session.is_open and win.review.volume_combo.count() == 2
+    assert win.review.viewer.image_array().shape == (128, 224)
+    assert win.review.muscles.count() == 16
+    assert win.review.viewer.overlay_array() is None  # màscares d'una altra graella: no es pinten
+
+    win.review.analyze_button.click()
+    _wait(qapp, p)
+    task = p.pool.tasks[-1]
+    assert task.thread_name != threading.current_thread().name
+    assert win.review.volume_combo.currentText() == "fusio_T1"
+    assert win.progress.value() == 100
+    txt = win.review.qc_text.toPlainText()
+    assert "grau_t1: sí" in txt and "segmentacio: pendent" in txt
+    win.review.viewer.set_slice(6)
+    ov = win.review.viewer.overlay_array()
+    assert ov is not None and (ov[..., 3] > 0).sum() > 100
+
+    # contorns del costat dret del pacient a la meitat esquerra de la pantalla
+    win.review.muscles.blockSignals(True)
+    for i in range(win.review.muscles.count()):
+        it = win.review.muscles.item(i)
+        it.setCheckState(pg.QtCore.Qt.CheckState.Checked if it.text().endswith(".D")
+                         else pg.QtCore.Qt.CheckState.Unchecked)
+    win.review.muscles.blockSignals(False)
+    win.review.viewer.set_visible_masks(win.review.muscles.visible())
+    cols = np.nonzero(win.review.viewer.overlay_array()[..., 3] > 0)[1]
+    assert cols.size and cols.max() < 224 / 2
+
+    volumes, masks = win.session.volumes, win.session.masks
+    win.review.close_button.click()
+    assert not win.session.is_open and volumes == {} and masks == {}
+    assert win.review.volume_combo.count() == 0 and win.review.viewer.image_array() is None
+
+
+def test_read_error_is_shown_and_session_stays_empty(qapp, win, tmp_path):
+    win.presenter.open_study(StudyRef("estudi_x", tmp_path / "no_existeix"))
+    _wait(qapp, win.presenter)
+    assert "CARPETA_INEXISTENT" in win.review.qc_text.toPlainText()
+    assert not win.session.is_open and win.study_list.isEnabled()
+
+
+def test_closing_the_window_empties_the_session(qapp):
+    w = AppWindow([synthetic_ref()])
+    w.show()
+    w.study_list._open()
+    _wait(qapp, w.presenter)
+    assert w.session.is_open
+    w.close()
+    assert not w.session.is_open
+
+
+def test_main_requires_a_source():
+    from muscledecode.ui.main import main
+    with pytest.raises(SystemExit):
+        main([])
