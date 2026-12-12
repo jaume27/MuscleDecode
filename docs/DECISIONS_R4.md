@@ -113,3 +113,51 @@ python -B -m pytest -q -p no:cacheprovider tests/unit/model
 - **R2:** `FakeFused` i `FakeQC` dels tests reprodueixen els camps de `FusedVolume` i `QCReport` de `r2/fuse-qc`, amb el mateix format (`incidencies` amb `tipus`, `abast`, `efecte` i `detall`, i les 7 capacitats).
 - **R3:** un test construeix el fingerprint de les 16 regions del fantoma (`tools.synthetic.make_phantom`). Al repo se salta (`importorskip`) mentre `tools/` no sigui a la branca, però passa en una còpia temporal amb el codi de `r3/synthetic-phantom`.
 - **R1 (`app`):** l'ordre és `build_fingerprint` → `evaluate_signs(fp)` → `attach_signs(fp, signes)`.
+
+## Fase 3 · `r4/knowledge` (`muscledecode/domain/knowledge/`)
+
+Capa `domain`: importa només la biblioteca estàndard, `numpy`, `yaml` i `muscledecode.model`. Mai `processing` (capa germana), `io`, `app`, `ui` ni Qt. Consumeix només el fingerprint estructurat i **no el modifica** (ho comproven tests). No escriu res al disc (test amb `sys.addaudithook`).
+
+### Regles i signes (`rules.py`, `signs.py`, `data/regles_signes_i_escales.yaml`)
+
+| # | Decisió | Classe |
+|---|---|---|
+| K1 | Format de regla compatible amb `SignRule` de la secció 9.4: `signe`, `font`, `nivell`, `condicions [{muscul, metrica, op, valor}]`, `rendiment_publicat`, `avis`. S'hi afegeixen `provisional`, `lateralitat` i `comparar_amb` (preservació relativa). El format real de pol (6 escales, 17 regles) no l'hem rebut. | [FONT §9.4] / [PENDENT] |
+| K2 | Càrrega en tancat amb `yaml.safe_load`: claus desconegudes, operadors fora de `< <= > >= == !=`, mètriques que no són `<bloc>.<clau>` d'una regió, rendiments fora de [0, 1] o signes repetits fan fallar la càrrega. | [PROPOSTA] |
+| K3 | El YAML del paquet és **provisional** i només té el trefoil (Zheng 2015, sens. 41,6 %, esp. 99,2 %, músculs de §3.5). El llindar de «preservat» no surt de cap font: `valor: null`. | [FONT §3.5, §15.3] / [PENDENT] |
+| K4 | `valor: null` → el signe surt `no_avaluable` amb `LLINDAR_NO_CALIBRAT` i no s'avalua cap condició. | [FONT §9.4] |
+| K5 | **D8:** una regla `cada_costat` s'avalua a cada costat per separat i dona dos resultats (`<signe>_d`, `<signe>_e`). Mai se sumen com a evidències independents. | [PROPOSTA] |
+| K6 | **D10:** una condició no avaluable va a `condicions_no_avaluables` amb el motiu, i el signe continua `avaluable`. Si cap condició és avaluable i totes tenen codi, el signe és `no_avaluable` amb el codi més freqüent (mai un codi nou). Si falten músculs o mètriques, queda `avaluable` amb 0 condicions avaluades i un avís. | [PROPOSTA] |
+| K7 | Un múscul o una mètrica que no són al fingerprint són **desconeguts**, mai preservats. | [FONT §6.4] |
+| K8 | Les regles llegeixen el bloc que diuen (`escales.` és Motor 1). Per a la Ruta C caldrà una regla sobre `escales_expert.` o una opció explícita; no es barregen orígens en silenci. | [PENDENT] |
+
+### Motor 2 (`kb.py`, `scoring.py`)
+
+| # | Decisió | Classe |
+|---|---|---|
+| K9 | **D13:** `KnowledgeBase` (a `kb.py`) és una llista de `Feature`: una condició (mateix format que les regles), `grup` d'evidència correlacionada, `font`, `cohort`, `evidence_status`, factors `D`, `E`, `A` i `ordinal` opcionals. Les columnes de [GA §7.2] van a `metadades`. **No hi ha cap fila real:** els tests usen perfils ficticis. | [PROPOSTA] / [PENDENT] |
+| K10 | `w = D·E·A·Q`, `s = Σw·l / Σw`, `S = 100(1 − s)`. `S` és compatibilitat 0–100, **mai una probabilitat**. `l` binari (0 complerta, 1 no complerta). | [FONT §6.4] |
+| K11 | Modes de pes: `iguals` (baseline, D·E·A = 1), `ordinal` (1–3, emet `HeuristicWeightWarning`: heurístic i pendent de revisió experta) i `factors` (D·E·A de la base; serveix per reproduir l'exemple del sartori amb pesos 2, 2, 4 a escala 0,5, 0,5, 1). Si a una característica li falta el pes que demana el mode, la hipòtesi s'absté: no s'inventa. | [FONT §6.4] / [PROPOSTA] |
+| K12 | Una condició sense costat s'avalua als dos costats i `l` és la **mitjana** (D8): una sola evidència, no dues. | [PROPOSTA] |
+| K13 | `a_favor`, `en_contra` i `desconeguts` separats. Una característica amb `l = 0,5` (un costat concorda i l'altre no) surt a favor i en contra. | [FONT §6.4] |
+| K14 | No se sumen log-LR. Les evidències del mateix `grup` comparteixen un pes màxim (`limit_pes_grup`): si el superen, s'escalen proporcionalment. | [FONT §6.4] |
+| K15 | Duplicats: la mateixa condició, hipòtesi i `cohort` (p. ex. els dos fitxers de Hayes 2024) es compten una vegada. Els descartats queden a `KnowledgeBase.duplicats`. Un `id` repetit és un error. | [FONT §6.4] |
+| K16 | **D12:** `cobertura = Σw avaluables / Σ D·E·A pertinents` (denominador abans d'excloure per qualitat). `Q` per defecte: `confianca` de la segmentació, 0 si `no_identificable`, 1 sense màscara (Ruta C). Heurístic. | [PROPOSTA] |
+| K17 | **D11:** abstenció si no hi ha `ScoringPolicy`, si no hi ha característiques verificades, si el pes bibliogràfic o el denominador són 0, o si la cobertura < `cobertura_minima`. `cobertura_minima` i `limit_pes_grup` **no tenen valor per defecte**. | [PROPOSTA] / [PENDENT] |
+| K18 | Per defecte només compten les característiques `verificat`. | [PROPOSTA] |
+| K19 | Rànquing: puntuades de més a menys `S`, abstencions al final, empats per nom. | [PROPOSTA] |
+
+### Conformal (`conformal.py`)
+
+| # | Decisió | Classe |
+|---|---|---|
+| K20 | Mòdul separat i **inactiu per defecte**: `ConformalPredictor` només s'activa amb un `CalibrationSet` declarat `independent=True` i `n` ≥ mínim teòric. Si no, `predict` retorna `None`. | [FONT §6.4] |
+| K21 | `k = ⌈(n+1)(1−α)⌉`; `q = +∞` si `k > n`. Mínims teòrics 9/19/99 per a α = 0,10/0,05/0,01; no són mides recomanades. Garantia només **marginal**. Amb empats, només val la cota inferior. | [FONT §6.4, GA §9] |
+| K22 | `k` es calcula amb `Fraction`: en coma flotant, `150·(1−0,18)` dona 123,00000000000001 i el `ceil` és 124. | [PROPOSTA] |
+| K23 | Una hipòtesi abstinguda (`S = None`) es manté dins del conjunt, al final. | [PROPOSTA] |
+
+### Compatibilitat
+
+- **R1 (`app`):** `evaluate_signs(fp, load_default_rules())` → `attach_signs(fp, signes)` (Fase 2). Un test d'integració ho fa amb un fingerprint real del builder i el valida amb l'esquema. `score_compatibility(fp, kb, pesos, policy=...)` només s'ha de mostrar si els mentors aproven el Motor 2.
+- **R2 i R3:** no en depenen. El Motor 2 només llegeix el fingerprint.
+- **Pol:** quan arribi `regles_signes_i_escales.yaml`, cal adaptar-lo a K1 o adaptar `rules.py` al seu format.
