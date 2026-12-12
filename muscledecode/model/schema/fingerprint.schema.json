@@ -1,0 +1,312 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:muscledecode:fingerprint:0.1.0-provisional",
+  "title": "Muscle Fingerprint (provisional R4)",
+  "description": "TODO(pendent): esquema PROVISIONAL de R4 a partir de les seccions 8.4-8.8 del document mestre. Quan arribi esquema_sortida_musculdecode.schema.json de pol (34 etiquetes, 12 codis no_avaluable), aquest fitxer se substitueix sencer. Només hi ha els 5 codis no_avaluable coneguts: no se n'inventen.",
+  "x-provisional": true,
+  "x-versio": "0.1.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "estudi", "proveniencia", "adquisicio", "qc", "capacitats", "regions", "agregats",
+    "signes", "troballes_atipiques", "no_avaluable", "referencies"
+  ],
+  "properties": {
+    "estudi": { "$ref": "#/$defs/estudi" },
+    "proveniencia": { "$ref": "#/$defs/proveniencia" },
+    "adquisicio": { "$ref": "#/$defs/adquisicio" },
+    "qc": { "$ref": "#/$defs/qc" },
+    "capacitats": { "$ref": "#/$defs/capacitats" },
+    "regions": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/regio" } },
+    "agregats": { "type": "array", "items": { "$ref": "#/$defs/agregat" } },
+    "signes": { "type": "array", "items": { "$ref": "#/$defs/signe" } },
+    "troballes_atipiques": { "type": "array", "items": { "$ref": "#/$defs/troballa_atipica" } },
+    "no_avaluable": { "type": "array", "items": { "$ref": "#/$defs/element_no_avaluable" } },
+    "referencies": { "type": "array", "items": { "$ref": "#/$defs/referencia" } }
+  },
+  "$defs": {
+    "text": { "type": "string", "minLength": 1 },
+    "snake": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+    "id_regio": { "type": "string", "pattern": "^(pelvis|cuixa|cama|peu)\\.[a-z][a-z0-9_]*\\.(D|E)$" },
+    "estacio": { "enum": ["pelvis", "cuixa", "cama", "peu"] },
+    "lateralitat": { "enum": ["D", "E"] },
+    "compartiment": { "enum": ["anterior", "medial", "posterior", "lateral", "profund"] },
+    "sequencia": {
+      "enum": ["T1", "STIR", "DIXON_W", "DIXON_F", "DIXON_IP", "DIXON_OP", "DIXON_FF", "T2_MAP", "DTI", "DESCONEGUDA"]
+    },
+    "motiu_codi": {
+      "description": "TODO(pendent): 5 dels 12 codis de [PS]. Els 7 restants són a l'esquema de pol.",
+      "enum": ["SEQUENCIA_ABSENT", "QC_ARTEFACTE", "INTERCANVI_GREIX_AIGUA", "SENSE_NORMA_REFERENCIA", "LLINDAR_NO_CALIBRAT"]
+    },
+    "origen": { "enum": ["motor1", "expert"] },
+    "llista_refs": { "type": "array", "items": { "$ref": "#/$defs/snake" } },
+
+    "estudi": {
+      "description": "Només camps pseudonimitzats: additionalProperties false impedeix colar identificadors.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id_pseudonim"],
+      "properties": {
+        "id_pseudonim": { "$ref": "#/$defs/text" },
+        "edat_anys": { "type": ["number", "null"], "minimum": 0 },
+        "camp_T": { "type": ["number", "null"], "exclusiveMinimum": 0 }
+      }
+    },
+    "proveniencia": {
+      "type": "object",
+      "required": ["config_sha256", "versions"],
+      "properties": {
+        "config_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "versions": { "type": "object", "minProperties": 1, "additionalProperties": { "$ref": "#/$defs/text" } },
+        "esquema": { "$ref": "#/$defs/text" },
+        "ruta": { "enum": ["A", "B", "C", "D"] }
+      }
+    },
+    "adquisicio": {
+      "description": "TODO(pendent): estructura definitiva a l'esquema de pol.",
+      "type": "object",
+      "required": ["series"],
+      "properties": {
+        "series": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["series_uid", "sequencia"],
+            "properties": {
+              "series_uid": { "$ref": "#/$defs/text" },
+              "sequencia": { "$ref": "#/$defs/sequencia" },
+              "estacio": { "anyOf": [{ "$ref": "#/$defs/estacio" }, { "type": "null" }] },
+              "gruix_tall_mm": { "type": "number", "exclusiveMinimum": 0 },
+              "separacio_talls_mm": { "type": "number", "exclusiveMinimum": 0 }
+            }
+          }
+        },
+        "buits_mm": {
+          "type": "array",
+          "items": { "type": "array", "prefixItems": [{ "type": "number" }, { "type": "number" }], "minItems": 2, "maxItems": 2 }
+        }
+      }
+    },
+    "qc": {
+      "type": "object",
+      "required": ["incidencies"],
+      "properties": {
+        "puntuacio_estacio": { "type": "object", "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 } },
+        "incidencies": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["tipus", "abast", "efecte"],
+            "properties": {
+              "tipus": { "$ref": "#/$defs/text" },
+              "abast": { "$ref": "#/$defs/text" },
+              "efecte": { "$ref": "#/$defs/text" },
+              "detall": {}
+            }
+          }
+        },
+        "error_orientacio": { "type": "boolean" }
+      }
+    },
+    "capacitats": {
+      "description": "Els 7 booleans de [PS 1.3] i del QCReport de R2. Es llegeix primer.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["grau_t1", "pdff", "edema", "grau_atrofia", "volum", "topografia", "dti"],
+      "properties": {
+        "grau_t1": { "type": "boolean" },
+        "pdff": { "type": "boolean" },
+        "edema": { "type": "boolean" },
+        "grau_atrofia": { "type": "boolean" },
+        "volum": { "type": "boolean" },
+        "topografia": { "type": "boolean" },
+        "dti": { "type": "boolean" }
+      }
+    },
+
+    "mesura": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["estat", "origen"],
+      "properties": {
+        "estat": { "enum": ["avaluable", "no_avaluable"] },
+        "origen": { "$ref": "#/$defs/origen" },
+        "valor": { "type": "number" },
+        "unitat": { "$ref": "#/$defs/text" },
+        "capa": { "enum": ["quantitativa", "semiquantitativa"] },
+        "sequencia": { "$ref": "#/$defs/sequencia" },
+        "incertesa": { "type": "number", "minimum": 0 },
+        "metode": { "$ref": "#/$defs/text" },
+        "parametres": { "type": "object" },
+        "criteri_ref": { "$ref": "#/$defs/llista_refs" },
+        "motiu_codi": { "$ref": "#/$defs/motiu_codi" },
+        "motiu": { "$ref": "#/$defs/text" }
+      },
+      "if": { "properties": { "estat": { "const": "avaluable" } } },
+      "then": {
+        "required": ["valor", "unitat"],
+        "not": { "anyOf": [{ "required": ["motiu_codi"] }, { "required": ["motiu"] }] }
+      },
+      "else": {
+        "required": ["motiu_codi", "motiu"],
+        "not": { "required": ["valor"] }
+      }
+    },
+    "valor_escala": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["escala", "estat", "origen"],
+      "properties": {
+        "escala": { "$ref": "#/$defs/snake" },
+        "estat": { "enum": ["avaluable", "no_avaluable"] },
+        "origen": { "$ref": "#/$defs/origen" },
+        "valor": { "anyOf": [{ "type": "integer" }, { "$ref": "#/$defs/text" }] },
+        "origen_llindars": { "enum": ["publicat", "calibrat_localment", "incertesa_mesura"] },
+        "derivat_de": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+        "criteri_ref": { "$ref": "#/$defs/llista_refs" },
+        "referencia_adulta": { "type": "boolean" },
+        "motiu_codi": { "$ref": "#/$defs/motiu_codi" },
+        "motiu": { "$ref": "#/$defs/text" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "estat": { "const": "avaluable" } } },
+          "then": {
+            "required": ["valor"],
+            "not": { "anyOf": [{ "required": ["motiu_codi"] }, { "required": ["motiu"] }] }
+          },
+          "else": { "required": ["motiu_codi", "motiu"], "not": { "required": ["valor"] } }
+        },
+        {
+          "if": { "properties": { "origen": { "const": "expert" } } },
+          "then": { "not": { "anyOf": [{ "required": ["derivat_de"] }, { "required": ["origen_llindars"] }] } }
+        }
+      ]
+    },
+    "mapa_mesures": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/snake" },
+      "additionalProperties": { "$ref": "#/$defs/mesura" }
+    },
+    "mapa_escales": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/snake" },
+      "additionalProperties": { "$ref": "#/$defs/valor_escala" }
+    },
+    "evidencia_visual": {
+      "description": "En memòria: cap camp de fitxer ni de tipus (additionalProperties false).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tall_index", "coordenada_ras_mm"],
+      "properties": {
+        "id_regio": { "$ref": "#/$defs/id_regio" },
+        "tall_index": { "type": "integer", "minimum": 0 },
+        "coordenada_ras_mm": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+        "etiqueta_mascara": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "segmentacio": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["estat", "sequencia_base"],
+      "properties": {
+        "estat": { "enum": ["ok", "no_identificable"] },
+        "font": { "enum": ["preentrenat", "assistit", "compartiments", "expert", "corregit_metge"] },
+        "etiqueta_mascara": { "type": "integer", "minimum": 0 },
+        "confianca": { "type": "number", "minimum": 0, "maximum": 1 },
+        "dice_plecs": { "type": "number", "minimum": 0, "maximum": 1 },
+        "revisio_requerida": { "type": "boolean" },
+        "sequencia_base": { "$ref": "#/$defs/sequencia" }
+      }
+    },
+    "regio": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id_regio", "estacio", "muscul", "lateralitat", "mesures", "escales", "evidencia_visual"],
+      "properties": {
+        "id_regio": { "$ref": "#/$defs/id_regio" },
+        "estacio": { "$ref": "#/$defs/estacio" },
+        "compartiment": { "$ref": "#/$defs/compartiment" },
+        "muscul": { "$ref": "#/$defs/snake" },
+        "lateralitat": { "$ref": "#/$defs/lateralitat" },
+        "segmentacio": { "$ref": "#/$defs/segmentacio" },
+        "mesures": { "$ref": "#/$defs/mapa_mesures" },
+        "escales": { "$ref": "#/$defs/mapa_escales" },
+        "escales_expert": { "$ref": "#/$defs/mapa_escales" },
+        "distribucio": { "$ref": "#/$defs/mapa_mesures" },
+        "contralateral": { "$ref": "#/$defs/mapa_mesures" },
+        "etiquetes_morfologiques": { "type": "array", "items": { "type": "object" } },
+        "localitzacio": { "type": "object" },
+        "criteri_referencia": { "$ref": "#/$defs/text" },
+        "evidencia_visual": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/evidencia_visual" } }
+      }
+    },
+
+    "agregat": {
+      "description": "[PROPOSTA] compartiment, estació, global o FF sum. TODO(pendent): definició de pol.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "nivell", "membres", "mesures"],
+      "properties": {
+        "id": { "$ref": "#/$defs/snake" },
+        "nivell": { "enum": ["compartiment", "estacio", "global"] },
+        "membres": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/id_regio" } },
+        "mesures": { "$ref": "#/$defs/mapa_mesures" }
+      }
+    },
+    "signe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["signe", "font", "estat", "condicions_complertes", "condicions_no_complertes", "condicions_no_avaluables"],
+      "properties": {
+        "signe": { "$ref": "#/$defs/snake" },
+        "font": { "$ref": "#/$defs/text" },
+        "estat": { "enum": ["avaluable", "no_avaluable"] },
+        "condicions_complertes": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+        "condicions_no_complertes": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+        "condicions_no_avaluables": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+        "rendiment_publicat": { "type": "object", "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 } },
+        "avis": { "$ref": "#/$defs/text" },
+        "motiu_codi": { "$ref": "#/$defs/motiu_codi" },
+        "motiu": { "$ref": "#/$defs/text" }
+      },
+      "if": { "properties": { "estat": { "const": "no_avaluable" } } },
+      "then": { "required": ["motiu_codi", "motiu"] },
+      "else": { "not": { "anyOf": [{ "required": ["motiu_codi"] }, { "required": ["motiu"] }] } }
+    },
+    "troballa_atipica": {
+      "description": "[PROPOSTA] TODO(pendent): llista tancada de tipus a l'esquema de pol.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tipus", "descripcio", "camps_suport"],
+      "properties": {
+        "tipus": { "$ref": "#/$defs/snake" },
+        "id_regio": { "$ref": "#/$defs/id_regio" },
+        "descripcio": { "$ref": "#/$defs/text" },
+        "camps_suport": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/text" } }
+      }
+    },
+    "element_no_avaluable": {
+      "description": "camp = camí dins del JSON, p. ex. regions[cuixa.sartori.D].mesures.pdff",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["camp", "motiu_codi", "motiu"],
+      "properties": {
+        "camp": { "$ref": "#/$defs/text" },
+        "id_regio": { "$ref": "#/$defs/id_regio" },
+        "motiu_codi": { "$ref": "#/$defs/motiu_codi" },
+        "motiu": { "$ref": "#/$defs/text" }
+      }
+    },
+    "referencia": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "cita"],
+      "properties": {
+        "id": { "$ref": "#/$defs/snake" },
+        "cita": { "$ref": "#/$defs/text" },
+        "fitxer": { "$ref": "#/$defs/text" }
+      }
+    }
+  }
+}

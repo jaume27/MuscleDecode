@@ -1,0 +1,63 @@
+"""Capes i seguretat de ``processing.fingerprint`` (seccions 7.1 i 13).
+
+- Només importa biblioteca estàndard, ``numpy`` i ``muscledecode.model`` (mai ``domain``, ``io``,
+  ``app``, ``ui`` ni Qt).
+- Construir un fingerprint no escriu res al disc (``sys.addaudithook`` en un subprocés net).
+"""
+
+from __future__ import annotations
+
+import ast
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+PKG = ROOT / "muscledecode" / "processing" / "fingerprint"
+
+
+def _imports(path: Path) -> set[str]:
+    out: set[str] = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            out.update(a.name for a in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            out.add(node.module)
+    return out
+
+
+def test_fingerprint_nomes_depen_de_model_numpy_i_stdlib():
+    for f in sorted(PKG.rglob("*.py")):
+        for mod in _imports(f):
+            top = mod.split(".")[0]
+            if top == "muscledecode":
+                assert mod.startswith("muscledecode.model"), f"{f.name} importa {mod}: processing no pot importar domain/io/app/ui"
+            else:
+                assert top in sys.stdlib_module_names or top == "numpy", f"{f.name} importa {mod}"
+
+
+def test_construir_no_escriu_al_disc():
+    code = textwrap.dedent(f"""
+        import sys
+        sys.path.insert(0, {str(ROOT)!r}); sys.path.insert(0, {str(Path(__file__).parent)!r})
+        import r4_fp_fixtures as fx
+        from muscledecode.processing.fingerprint import build_fingerprint, attach_signs
+        kw = fx.build_kwargs()
+        events = []
+        def hook(event, args):
+            if event == 'open':
+                mode = args[1] if len(args) > 1 else 'r'
+                flags = args[2] if len(args) > 2 else 0
+                if (isinstance(mode, str) and any(c in mode for c in 'wax+')) or (isinstance(flags, int) and flags & 0o3):
+                    events.append((event, str(args[0])))
+            elif event in ('os.mkdir', 'os.rename', 'os.replace', 'os.remove', 'os.rmdir', 'shutil.rmtree', 'os.truncate'):
+                events.append((event, str(args[0])))
+        sys.addaudithook(hook)
+        fp = build_fingerprint(**kw)
+        attach_signs(fp, [])
+        print('EVENTS', events)
+    """)
+    r = subprocess.run([sys.executable, "-B", "-I", "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr
+    assert "EVENTS []" in r.stdout, r.stdout

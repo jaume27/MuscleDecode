@@ -1,0 +1,26 @@
+{#- TODO(pendent): format provisional en HTML; el format final l'han de decidir els mentors. -#}
+{#- data-camp, data-id-regio i data-evidencia permeten al visor enllaçar cada frase amb la superposició. -#}
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+<meta charset="utf-8">
+<title>Informe de RM muscular · {{ informe.capcalera.id_pseudonim }}</title>
+</head>
+<body>
+<header>
+<h1>Informe de RM muscular (MuscleDecode, ús de recerca)</h1>
+<p>Pseudònim: {{ informe.capcalera.id_pseudonim }} · Ruta: {{ informe.capcalera.ruta }} · Esquema: {{ informe.capcalera.esquema }} · Configuració: {{ informe.capcalera.config_sha256 }}</p>
+</header>
+{% for seccio in seccions %}
+<section id="{{ seccio }}">
+<h2>{{ titols[seccio] }}</h2>
+<ul>
+{% for f in informe.seccions[seccio] %}
+<li data-camp="{{ f.camp }}" data-tipus="{{ f.tipus }}"{% if f.id_regio %} data-id-regio="{{ f.id_regio }}"{% endif %}{% if f.finding_id %} data-finding="{{ f.finding_id }}"{% endif %}{% if f.evidencia %} data-evidencia='{{ f.evidencia | tojson }}'{% endif %}>{{ f.text }}</li>
+{% endfor %}
+</ul>
+</section>
+{% endfor %}
+<footer><p>Informe generat de forma determinista a partir de les troballes revisades pel metge.</p></footer>
+</body>
+</html>
