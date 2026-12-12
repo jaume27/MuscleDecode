@@ -17,7 +17,7 @@ from r3_quant_helpers import RECOMANADA, errors_pp, fantoma_rel
 from tools.synthetic import I_MUSCUL, LAYOUT_CUIXA, default_thigh_muscles, make_phantom
 from tools.synthetic.relativa import relativa_des_de_veritat
 
-MUSCUL_ANCORAT_COMUNA = dict(metode="gmm2", ancorar_greix=True, variancia_comuna=True)
+MUSCUL_ANCORAT_COMUNA = dict(metode="gmm2", abast="muscul", ancorar_greix=True, variancia_comuna=True)
 
 
 def _err(cfg, **kw):
@@ -154,8 +154,10 @@ def test_focal_te_un_focus_gran_i_homogeni_molts_petits():
 
 # ------------------------------------------------------------------ comparadors: només que funcionin
 @pytest.mark.parametrize("cfg", [
-    dict(metode="gmm2"), dict(metode="gmm2", abast="conjunt"), dict(metode="gmm2_suau", abast="conjunt"),
-    dict(metode="lineal", abast="conjunt", ancorar_greix=True), dict(metode="otsu"),
+    dict(metode="gmm2", abast="muscul", ancorar_greix=False, variancia_comuna=False),
+    dict(metode="gmm2", abast="conjunt", ancorar_greix=False, variancia_comuna=False),
+    dict(metode="gmm2_suau", abast="conjunt", ancorar_greix=False, variancia_comuna=False),
+    dict(metode="lineal", abast="conjunt", ancorar_greix=True, variancia_comuna=False), dict(metode="otsu"),
     dict(metode="llindar", llindar=0.65),
     dict(metode="midgrey", radi_mm=15.0, constant_c=0.0, finestra="circular"),
 ], ids=lambda c: "-".join(str(v) for v in c.values()))

@@ -1,6 +1,6 @@
 # Quantificació del greix en T1 (R3 · Jaume)
 
-Branca `r3/fat-t1`. Secció **5.7** (fórmules), **5.6** (Ĩ) i **9.3** (interfície i proves) del document mestre.
+Secció **5.7** (fórmules), **5.6** (Ĩ) i **9.3** (interfície i proves) del document mestre.
 
 ## Què fa
 
@@ -17,8 +17,9 @@ Cada valor és una `Mesura` (secció 8.4) amb mètode, paràmetres i `criteri_re
 ```python
 from muscledecode.processing.quantification import fat_t1_tots
 
-res = fat_t1_tots(rel, mascares, "gmm2", focus_min_mm2=…,          # obligatori, sense valor per defecte
-                  abast="conjunt", ancorar_greix=True, variancia_comuna=True)
+# Integració amb R1. Cal passar el mínim de focus acordat per separat.
+opcions = config.section("quantificacio_t1")
+res = fat_t1_tots(rel, mascares, focus_min_mm2=focus_min_mm2, **opcions)
 res["cuixa.vast_lateral.D"].mesures["fraccio_area_greix_t1"].valor
 ```
 
@@ -42,7 +43,9 @@ Opcions de la GMM (decisió de l'equip: implementar-les totes i comparar):
 - `ancorar_greix=True`: la mitjana del greix es fixa a Ĩ = 1 ([RD §8.1]).
 - `variancia_comuna=True`: una sola variància per als dos components (GMM *tied*).
 
-**Valors per defecte = lectura literal de [PS]** (`gmm2`, per múscul, sense ancoratge, variàncies lliures). Segons la comparació de sota, **no és la millor opció**. Cal decidir-ho amb l'equip (vegeu «Decisions pendents»).
+**D1 al prototip de R3.** `fat_t1_tots` aplica per defecte `gmm2` amb ajust conjunt, greix ancorat i variància comuna. La secció `quantificacio_t1` de `config/default.yaml` coincideix amb la signatura. R1 l'ha de passar explícitament en integrar JO-1 per reflectir canvis del YAML.
+
+Per reproduir la variant original cal passar `abast="muscul", ancorar_greix=False, variancia_comuna=False`. Les funcions de baix nivell `fat_t1` (una sola màscara) i `ajusta_gmm_t1` conserven els valors originals. Per obtenir un ajust compartit cal cridar `fat_t1_tots` amb totes les màscares alhora.
 
 ## Comparació sobre fantomes (12/12/2026)
 
@@ -50,7 +53,8 @@ Opcions de la GMM (decisió de l'equip: implementar-les totes i comparar):
 
 | Mètode | soroll 2 % | soroll 5 % | soroll 10 % | 5 % + biaix 30 % sense N4 | 5 %, intermuscular = múscul |
 |---|---|---|---|---|---|
-| gmm2 · múscul (per defecte, [PS] literal) | 15.3 / 21.0 | 10.1 / 19.9 | 2.6 / 11.3 (9 NA) | 10.2 / 22.7 | 5.1 / 11.2 (12 NA) |
+| gmm2 · múscul ([PS] literal) | 15.3 / 21.0 | 10.1 / 19.9 | 2.4 / 11.3 (10 NA) | 10.2 / 22.7 | 5.1 / 11.2 (12 NA) |
+| gmm2 · múscul · var. comuna | 5.8 / 18.8 (6 NA) | 3.3 / 14.8 | 1.1 / 6.3 (9 NA) | 3.3 / 14.8 | 0.8 / 2.5 (12 NA) |
 | gmm2 · múscul · ancorat | 6.9 / 18.8 | 3.2 / 10.2 | 1.4 / 5.6 | 3.4 / 15.4 | 3.8 / 13.9 |
 | gmm2 · múscul · ancorat · var. comuna | 0.9 / 3.5 | 0.9 / 2.8 | 1.0 / 3.3 | 1.1 / 5.5 | 1.1 / 4.2 |
 | gmm2 · conjunt | 16.2 / 20.8 | 7.6 / 13.6 | 1.4 / 5.0 | 7.1 / 12.8 | 3.8 / 8.1 |
@@ -68,11 +72,52 @@ Opcions de la GMM (decisió de l'equip: implementar-les totes i comparar):
 ### Troballes
 
 1. **El volum parcial trenca la GMM amb variàncies lliures.** Els vòxels de la vora (barreja múscul–greix) queden entre les dues classes. El component de greix es fa ample (σ ≈ 0,25) i se'ls emporta: la frontera de decisió baixa fins a Ĩ ≈ 0,36 i la fracció surt inflada fins a +20 punts. Per això el BIC hi prefereix **3** components (múscul, barreja, greix), tal com avisava la secció 5.7 («comprovar si calen 2 o 3 components»). Amb **variància comuna**, la frontera queda al mig i l'error baixa a ~1 punt.
-2. **Ancorar el greix a Ĩ = 1 evita inventar greix als músculs sans.** Sense ancoratge, un múscul sa ajustat sol surt `no_avaluable` (DISTRIBUCIO_UNIMODAL) o amb greix fals.
+2. **Ancorar el greix a Ĩ = 1 amb variància comuna redueix els falsos positius en aquests fantomes.** Sense ancoratge, un múscul sa ajustat sol surt `no_avaluable` (DISTRIBUCIO_UNIMODAL) o amb greix fals.
 3. **Otsu és el pitjor**, sobretot en músculs sans: hi separa artificialment una distribució unimodal (secció 5.7 ja ho deia).
 4. **MidGrey depèn molt de C:** en una zona uniforme, màx = mín i, amb C = 0, cap vòxel és greix; amb C > 0, tots ho són. Als fantomes funciona perquè el soroll eixampla el màx − mín. El radi i la C s'han de verificar (no els hem inventat: són obligatoris).
 5. **El contorn pesa més que el mètode.** Dilatar la màscara 1 píxel cap al greix intermuscular afegeix ~+17 punts; 2 píxels, ~+30. Erosionar 1 píxel dona ~4 punts d'error mitjà, sobretot als músculs amb greix perifèric. La qualitat de la segmentació (R2) és crítica. Per a Dixon, la secció 5.8 ja preveu erosionar 1 vòxel; per a T1 no hi ha res decidit.
 6. **El biaix en pla sense N4** afegeix poc error amb la configuració recomanada (màxim ~5 punts), perquè Ĩ ja treu el biaix constant de cada tall. Quan el Pol tingui N4, cal tornar-ho a mesurar.
+
+## Justificació de D1 (JA-1, JA-8 i JA-11)
+
+La configuració del prototip prioritza limitar les falses deteccions quan tot l'estudi és a 0 % i mantenir la cobertura. La validació amb referències independents continua pendent.
+
+Amb les llavors 0–2, el mètode actual per múscul perd 10 de 48 observacions al 10 % de soroll, 8 per falta de convergència. Quan la intensitat intermuscular és la del múscul en perd 12, 9 per falta de convergència. La taula anterior resumeix només els errors avaluables. L'eina també mostra RMSE, biaix, cobertura, màxim a 0 % i regions afectades per la falta de convergència.
+
+### Contrast amb altres llavors
+
+Python 3.11.1, NumPy 2.4.6, SciPy 1.17.1 i scikit-image 0.26.0 a Windows. Per repetir el contrast:
+
+```sh
+python -m tools.synthetic.comparacio_greix_t1 --inici 3 --llavors 5 --conjunt-comuna
+python -m tools.synthetic.comparacio_greix_t1 --inici 3 --llavors 5 --conjunt-comuna --sense-greix
+```
+
+Cada fila compara dues GMM conjuntes de variància comuna. Les dues han avaluat 80 de 80 regions per escenari (5 llavors × 16 regions). Valors en punts percentuals. La DE és la mitjana de les desviacions estàndard mostrals de l'error entre llavors, calculades per separat per regió. Només s'hi inclouen les regions amb totes les rèpliques avaluables.
+
+| Escenari amb infiltració variable | MAE lliure | MAE ancorada | DE lliure | DE ancorada |
+|---|---:|---:|---:|---:|
+| Soroll 2 % | 0,56 | 0,84 | 0,27 | 0,30 |
+| Soroll 5 % | 0,54 | 0,79 | 0,41 | 0,35 |
+| Soroll 10 % | 0,91 | 1,07 | 0,69 | 0,57 |
+| Soroll 5 % i biaix lineal 30 % | 0,73 | 1,09 | 0,42 | 0,35 |
+| Soroll 5 % i intermuscular igual al múscul | 0,63 | 1,00 | 0,32 | 0,36 |
+
+La variant lliure té menys error mitjà en aquests cinc escenaris. L'ancorada subestima la fracció d'àrea de manera sistemàtica (biaix entre −0,97 i −0,72 punts). Quan tots els músculs tenen 0 % de greix simulat, la diferència canvia de sentit.
+
+| Control a 0 % | MAE lliure | MAE ancorada | Màxim lliure | Màxim ancorada |
+|---|---:|---:|---:|---:|
+| Soroll 2 % | 12,26 | 0,00 | 18,75 | 0,00 |
+| Soroll 5 % | 8,12 | 0,00 | 14,45 | 0,00 |
+| Soroll 10 % | 5,68 | 0,04 | 11,33 | 0,78 |
+
+Aquests resultats quantifiquen la variabilitat del simulador amb contorns i referències coneguts. Les llavors poden canviar tant el patró com el soroll. Les regions d'un mateix volum comparteixen ajust. La DE no s'ha d'interpretar com una incertesa clínica individual. Cal repetir la comparació amb la normalització de producció i referències independents abans d'extrapolar-la.
+
+## Convergència (JA-10)
+
+Si falla K=2, les tres mesures dependents queden `no_avaluable`, sense mapa ni fraccions per tall. Això també afecta el mètode lineal quan estima la mitjana muscular amb la GMM. Sense ancoratge, K=1 ha de convergir per poder comparar els BIC. Una fallada de K=3 només exclou el seu BIC del resum.
+
+El model compartit encara no té un codi específic per a la no convergència. Provisionalment es fa servir `QC_ARTEFACTE` amb `parametres["incidencia_calcul"] = "GMM_NO_CONVERGENT"` i la llista de K afectats a `parametres["gmm"]["k_sense_convergencia"]`. És una incidència del càlcul i no implica cap artefacte a la imatge. Cal acordar el codi definitiu amb R4.
 
 ## Decisions declarades (detalls d'implementació)
 
@@ -95,11 +140,11 @@ Opcions de la GMM (decisió de l'equip: implementar-les totes i comparar):
 
 ## Decisions pendents (equip)
 
-1. **Configuració per defecte de la GMM.** Proposta segons els fantomes: `abast="conjunt"`, `ancorar_greix=True`, `variancia_comuna=True`. És una desviació de la lectura literal de [PS] i cal validar-la amb dades reals.
+1. **D1.** Revisar la integració del YAML amb el Joan i comprovar els resultats amb la normalització de producció.
 2. **`focus_min_mm2`**: quin valor? No n'hi ha cap al document.
 3. **T del llindar, radi i C de MidGrey**: verificar abans de fer-los servir com a comparadors (els de la taula són valors de prova).
 4. **Erosió de la màscara en T1** (com la d'1 vòxel de la PDFF a 5.8)?
 
 ## Tests
 
-`tests/unit/quantification/` (167 tests): `test_gmm1d.py` (EM, scikit-learn, BIC, mitjana fixa, variància comuna), `test_fat_t1_api.py` (contracte, validació, `no_avaluable`, immutabilitat), `test_fat_t1_metodes.py` (resultats exactes a mà, MidGrey, focus), `test_fat_t1_fantoma.py` (exactitud, patrons, gradients, errors de contorn), `test_fat_t1_seguretat.py` (no escriu ni obre la xarxa), `test_integracio_r2_r3.py` (fusió i QC del Pol + greix T1).
+`tests/unit/quantification/`: `test_gmm1d.py` (EM, scikit-learn, BIC, mitjana fixa, variància comuna), `test_fat_t1_api.py` (contracte, validació, `no_avaluable`, immutabilitat), `test_fat_t1_metodes.py` (resultats exactes a mà, MidGrey, focus), `test_fat_t1_fantoma.py` (exactitud, patrons, gradients, errors de contorn), `test_fat_t1_seguretat.py` (no escriu ni obre la xarxa), `test_integracio_r2_r3.py` (fusió i QC del Pol + greix T1).

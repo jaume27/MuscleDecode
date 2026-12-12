@@ -246,8 +246,13 @@ def test_muscul_sa_sense_ancoratge_no_forca_una_classe_de_greix():
     m[0, 10:50, 10:50] = True
     d[0, 10:50, 10:50] = np.random.default_rng(0).normal(0.3, 0.03, (40, 40))
     r = fat_t1(volum(d), mascara(m), focus_min_mm2=0.0)
-    _comprova_na(r, MotiuNoAvaluable.DISTRIBUCIO_UNIMODAL)
-    assert r.ajust is not None and r.ajust.unimodal
+    # La llavor 0 arriba al límit d'iteracions. El BIC de K=2 no és interpretable.
+    _comprova_na(r, MotiuNoAvaluable.QC_ARTEFACTE)
+    assert r.ajust.k_bloquejants == (2,) and not r.ajust.unimodal
+    # Amb senyal constant l'ajust sí que convergeix i el BIC prefereix K=1.
+    constant = fat_t1(volum(np.full_like(d, 0.3)), mascara(m), focus_min_mm2=0.0)
+    _comprova_na(constant, MotiuNoAvaluable.DISTRIBUCIO_UNIMODAL)
+    assert constant.ajust.gmm.convergit and constant.ajust.unimodal
     ra = fat_t1(volum(d), mascara(m), focus_min_mm2=0.0, ancorar_greix=True)
     assert ra.avaluable and ra.mesures["fraccio_area_greix_t1"].valor < 0.5
 
@@ -291,11 +296,43 @@ def test_resultat_determinista():
 
 def test_tots_amb_abast_muscul_igual_que_un_per_un():
     rel, masks, _ = fantoma_rel(seed=1, sigma=0.05)
-    tots = fat_t1_tots(rel, masks, focus_min_mm2=1.0, ancorar_greix=True)
+    tots = fat_t1_tots(rel, masks, focus_min_mm2=1.0, abast="muscul",
+                       ancorar_greix=True, variancia_comuna=False)
     for rid, mk in masks.items():
         u = fat_t1(rel, mk, focus_min_mm2=1.0, ancorar_greix=True)
         for c in CLAUS:
             assert tots[rid].mesures[c].valor == u.mesures[c].valor
+
+
+def test_d1_massa_poques_mostres_per_a_l_ajust_conjunt():
+    data = np.ones((1, 1, 5))
+    mk = mascara(data.astype(bool))
+    rid = mk.muscle.id_regio
+    r = fat_t1_tots(volum(data), {rid: mk}, min_voxels=1, focus_min_mm2=0)[rid]
+    _comprova_na(r, MotiuNoAvaluable.MASCARA_INSUFICIENT)
+    assert r.mesures["fraccio_area_greix_t1"].parametres["abast"] == "conjunt"
+
+
+def test_d1_configuracio_i_signatura_coincideixen():
+    from inspect import signature
+    from muscledecode.app.config import load_config
+
+    config = load_config().section("quantificacio_t1")
+    assert config == RECOMANADA
+    params = signature(fat_t1_tots).parameters
+    assert {k: params[k].default for k in config} == config
+
+
+def test_d1_per_defecte_equival_a_configuracio_explicita():
+    rel, masks, _ = fantoma_rel(seed=2, sigma=0.05)
+    defecte = fat_t1_tots(rel, masks, focus_min_mm2=0.0)
+    explicit = fat_t1_tots(rel, masks, focus_min_mm2=0.0, **RECOMANADA)
+    assert len({id(r.ajust) for r in defecte.values()}) == 1
+    for rid, r in defecte.items():
+        assert r.avaluable and r.ajust.ancorat and r.ajust.variancia_comuna
+        assert r.ajust.abast == "conjunt" and r.ajust.mu_greix == 1.0
+        assert r.mesures == explicit[rid].mesures
+        np.testing.assert_array_equal(r.prob_greix, explicit[rid].prob_greix)
 
 
 def test_conjunt_comparteix_un_sol_ajust_amb_totes_les_regions():
