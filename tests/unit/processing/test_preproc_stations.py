@@ -1,228 +1,241 @@
-"""Tests de `fuse_stations` amb fantomes sintètics de veritat coneguda (secció 9.2, «Proves»)."""
+"""Tests de `fuse_stations` amb estacions tallades del fantoma de R3 (veritat coneguda vòxel a vòxel).
+
+El fantoma de R3 és en orientació radiològica (afí amb els tres eixos negatius; el tall 0 és el més
+superior). El volum fusionat conserva aquesta orientació: l'índex de tall creix cap a peu.
+"""
 
 from __future__ import annotations
 
+import dataclasses
+
 import numpy as np
 import pytest
-from r2_doubles import SequenceClass, make_station, ras_grid, thigh_intensity
+from r2_helpers import SZ, Block, SequenceClass, ff_map_from_truth, long_phantom, make_stations, ras_of_index
+from scipy import ndimage
+from skimage.registration import phase_cross_correlation
 
-from muscledecode.processing.preproc import StationFusionError, fuse_stations
-
-SZ = 8.4
-
-
-def _truth(vol, **kw) -> np.ndarray:
-    x, y, z = ras_grid(vol)
-    return thigh_intensity(x, y, z, **kw)
+from muscledecode.processing.preproc import StationFusionError, fuse_stations, mask_to_geometry, resample_nearest
 
 
-def _overlap(fv, upper="A", lower="B") -> tuple[int, int]:
-    """Índexs [lo, hi] dels talls compartits. A l'array l'índex creix cap a S: l'estació inferior
-    queda als índexs baixos."""
-    lo = max(fv.talls_per_estacio[upper][0], fv.talls_per_estacio[lower][0])
-    hi = min(fv.talls_per_estacio[upper][1], fv.talls_per_estacio[lower][1])
-    return lo, hi
+def _truth_on(fv) -> np.ndarray:
+    """Senyal ideal del fantoma llarg portat a la graella del volum fusionat (NaN fora)."""
+    img, _, truth = long_phantom()
+    return resample_nearest(truth["senyal_ideal"], img.geometry, fv.volume.geometry, fv.volume.data.shape, fill=np.nan)
 
 
-def _two_overlapping(**kw_b):
-    """Estació superior (pelvis/cuixa proximal) i inferior amb 4 talls compartits."""
-    a = make_station("A", z_top_mm=0.0, n_slices=12, estacio="pelvis")
-    b = make_station("B", z_top_mm=-8 * SZ, n_slices=12, estacio="cuixa", **kw_b)
-    return a, b
+def _overlap(fv, a="E0", b="E1") -> tuple[int, int]:
+    (a0, a1), (b0, b1) = fv.talls_per_estacio[a], fv.talls_per_estacio[b]
+    return max(a0, b0), min(a1, b1)
 
 
-def test_overlap_aligned_reproduces_truth_and_orders_pelvis_to_foot():
-    a, b = _two_overlapping()
-    fv = fuse_stations([b, a], weighted=True)  # ordre d'entrada invertit a propòsit
-    assert [uid for _, uid in fv.estacions] == ["A", "B"]
-    assert fv.volume.data.shape == (20, 128, 224)
-    assert fv.volume.data.dtype == np.float32
-    assert fv.buits_mm == []
-    assert not fv.moviment_entre_estacions
-    np.testing.assert_allclose(fv.volume.data, _truth(fv.volume), atol=1e-2)
-    assert fv.volume.es_original is False
-    assert fv.volume.series.n_talls == 20
-    assert fv.volume.series.estacio_estimada is None  # dues estacions diferents
+def _dist(fv, uid, k) -> int:
+    k0, k1 = fv.talls_per_estacio[uid]
+    return min(k - k0 + 1, k1 - k + 1)
+
+
+def test_overlap_reproduces_truth_and_orders_pelvis_to_foot():
+    st, (img, _, truth) = make_stations([Block(0, 12), Block(8, 12)])
+    fv = fuse_stations(st[::-1], weighted=True)  # ordre d'entrada invertit a propòsit
+    assert [uid for _, uid in fv.estacions] == ["E0", "E1"]  # E0 és més superior (més a prop de la pelvis)
+    assert fv.volume.data.shape == (20, 128, 224) and fv.volume.data.dtype == np.float32
+    assert fv.buits_mm == [] and not fv.moviment_entre_estacions
+    np.testing.assert_allclose(fv.volume.data, np.asarray(truth["senyal_ideal"])[:20], atol=1e-3)
+    np.testing.assert_allclose(fv.volume.geometry.affine_ras, img.geometry.affine_ras)  # mateixa orientació
+    assert fv.volume.es_original is False and fv.volume.series.n_talls == 20
+    assert fv.volume.series.estacio_estimada == "cuixa"
     assert any("fuse_stations" in t for t in fv.volume.transformacions)
 
 
 def test_overlap_uses_linear_weights():
-    a, b = _two_overlapping(offset=100.0)  # B té un desplaçament d'intensitat conegut
-    fv = fuse_stations([a, b], weighted=True, min_fit_voxels=10**9)  # sense ajust: es veu la rampa
+    st, _ = make_stations([Block(0, 12), Block(8, 12, offset=100.0)])  # E1 té un desplaçament conegut
+    fv = fuse_stations(st, weighted=True, min_fit_voxels=10**9)  # sense ajust: es veu la rampa
     lo, hi = _overlap(fv)
-    diff = fv.volume.data - _truth(fv.volume)
-    per_slice = diff.reshape(diff.shape[0], -1).mean(axis=1)
-    # 4 talls compartits: pes de B = distància a la seva vora / suma → 4/5, 3/5, 2/5, 1/5 cap a S.
-    np.testing.assert_allclose(per_slice[lo : hi + 1], [80, 60, 40, 20], atol=1e-2)
-    np.testing.assert_allclose(per_slice[:lo], 100, atol=1e-2)  # només B
-    np.testing.assert_allclose(per_slice[hi + 1 :], 0, atol=1e-2)  # només A
+    per_slice = (fv.volume.data - _truth_on(fv)).reshape(20, -1).mean(axis=1)
+    expected = [100 * _dist(fv, "E1", k) / (_dist(fv, "E0", k) + _dist(fv, "E1", k)) for k in range(lo, hi + 1)]
+    np.testing.assert_allclose(expected, [20, 40, 60, 80])  # 4 talls compartits → rampa 1/5 … 4/5
+    np.testing.assert_allclose(per_slice[lo : hi + 1], expected, atol=1e-2)
+    np.testing.assert_allclose(per_slice[:lo], 0, atol=1e-2)
+    np.testing.assert_allclose(per_slice[hi + 1 :], 100, atol=1e-2)
 
 
 def test_intensity_adjustment_matches_lower_station_to_reference():
-    a, b = _two_overlapping(gain=1.5, offset=40.0)
-    fv = fuse_stations([a, b], weighted=True)
-    info = fv.ajust_intensitat["B"]
+    st, _ = make_stations([Block(0, 12), Block(8, 12, gain=1.5, offset=40.0)])
+    fv = fuse_stations(st, weighted=True)
+    info = fv.ajust_intensitat["E1"]
     assert info["estat"] == "ajustat"
-    assert info["a"] == pytest.approx(1 / 1.5, rel=0.02)
-    only_b = slice(0, fv.talls_per_estacio["A"][0])
-    truth = _truth(fv.volume)[only_b]
-    body = truth > 500
-    rel = np.abs(fv.volume.data[only_b][body] - truth[body]) / truth[body]
-    assert np.median(rel) < 0.02
+    assert info["a"] == pytest.approx(1 / 1.5, rel=1e-3)
+    assert info["b"] == pytest.approx(-40 / 1.5, abs=0.5)
+    np.testing.assert_allclose(fv.volume.data, _truth_on(fv), atol=0.5)
+
+
+def test_intensity_adjustment_with_bias_and_noise():
+    """Caiguda de senyal dins de cada bloc i soroll Rician: no queda cap salt d'intensitat entre talls."""
+    blocks = [Block(0, 12, bias_z=0.2), Block(8, 12, gain=1.3, bias_z=0.2)]
+    st, _ = make_stations(blocks, sigma=0.02)
+    truth = None
+
+    def max_jump(fv):
+        nonlocal truth
+        truth = _truth_on(fv) if truth is None else truth
+        body = truth > 200
+        ratio = np.array([np.median(fv.volume.data[k][body[k]] / truth[k][body[k]]) for k in range(20)])
+        return np.max(np.abs(np.diff(ratio)))
+
+    fv = fuse_stations(st, weighted=True)
+    raw = fuse_stations(st, weighted=True, min_fit_voxels=10**9)  # mateixa fusió sense ajust
+    assert fv.ajust_intensitat["E1"]["estat"] == "ajustat"
+    # La rampa de 0,02 per tall és el biaix dins del bloc (el corregirà N4 per estació, no la fusió).
+    assert max_jump(fv) < 0.025, "no hi ha d'haver cap salt d'intensitat entre talls"
+    assert max_jump(raw) > 0.04
 
 
 def test_gap_leaves_nan_slices_and_reports_buits():
-    a = make_station("A", z_top_mm=0.0, n_slices=10)
-    b = make_station("B", z_top_mm=-13 * SZ, n_slices=10)  # 3 talls buits entre A i B
-    fv = fuse_stations([a, b], weighted=True)
+    st, _ = make_stations([Block(0, 8), Block(11, 8)])  # 3 talls del fantoma no adquirits
+    fv = fuse_stations(st, weighted=True)
     data = fv.volume.data
     empty = np.isnan(data).all(axis=(1, 2))
-    assert empty.sum() == 3
-    assert fv.buits_mm == [pytest.approx((-13 * SZ, -9 * SZ))]
-    assert fv.ajust_intensitat["B"]["estat"].startswith("sense solapament")
-    finite = ~empty
-    np.testing.assert_allclose(data[finite], _truth(fv.volume)[finite], atol=1e-2)
-    # Cap gradient travessa el buit: la diferència entre talls al voltant és NaN.
-    assert np.isnan(np.diff(data, axis=0)[empty[1:] | empty[:-1]]).all()
+    assert np.flatnonzero(empty).tolist() == [8, 9, 10]
+    assert fv.buits_mm == [pytest.approx((-11 * SZ, -7 * SZ))]
+    assert fv.ajust_intensitat["E1"]["estat"].startswith("sense solapament")
+    np.testing.assert_allclose(data[~empty], _truth_on(fv)[~empty], atol=1e-3)
+    assert np.isnan(np.diff(data, axis=0)[empty[1:] | empty[:-1]]).all()  # cap gradient travessa el buit
 
 
 def test_ff_map_values_are_never_changed():
-    """Mapa FF: cap ajust, cap barreja, cap interpolació (també amb resolucions en pla diferents)."""
-    ff = lambda x, y, z, shift_xy=(0, 0): np.clip(thigh_intensity(x, y, z) / 10.0, 0, 100)  # noqa: E731
-    a = make_station("A", z_top_mm=0.0, n_slices=10, sequence=SequenceClass.DIXON_FF, intensity=ff)
-    b = make_station(
-        "B", z_top_mm=-6 * SZ, n_slices=10, sequence=SequenceClass.DIXON_FF, intensity=ff,
-        spacing=(0.7, 0.7, SZ), shape_yx=(183, 320), gain=1.0, offset=3.0,  # B diferent: es detectaria si es barregés
-    )
-    fv = fuse_stations([a, b], weighted=False)
+    """Mapa FF: cap ajust, cap barreja; al solapament mana l'estació més lluny de la vora del FOV."""
+    _, _, truth = long_phantom()
+    ff = ff_map_from_truth(truth)
+    st, _ = make_stations([Block(0, 10), Block(6, 10, offset=3.0)], source=ff, sequence=SequenceClass.DIXON_FF)
+    fv = fuse_stations(st, weighted=False)
     out = fv.volume.data
-    allowed = np.union1d(np.asarray(a.data).ravel(), np.asarray(b.data).ravel())
-    vals = out[np.isfinite(out)]
-    assert np.isin(vals, allowed).all(), "el mapa fusionat conté valors que no existien"
     assert fv.ajust_intensitat == {}
-    # Al solapament mana l'estació més lluny de la vora: el primer tall compartit és d'A.
     lo, hi = _overlap(fv)
     assert hi - lo + 1 == 4
-    # El tall compartit més inferior és la vora d'A → mana B; el més superior és la vora de B → mana A.
-    assert np.isin(out[lo][np.isfinite(out[lo])], np.asarray(b.data)).all()
-    # La graella de 0,7 mm sobresurt 0,3 mm del FOV d'A (x > 111, y > 63): allà només hi ha B.
-    org = np.asarray(fv.volume.geometry.affine_ras)[:3, 3]
-    in_x = org[0] + 0.7 * np.arange(out.shape[2]) <= 111.0 + 1e-6
-    in_y = org[1] + 0.7 * np.arange(out.shape[1]) <= 63.0 + 1e-6
-    top = out[hi][np.ix_(in_y, in_x)]
-    assert np.isin(top[np.isfinite(top)], np.asarray(a.data)).all()
+    for k in range(lo, hi + 1):
+        winner = max(("E0", "E1"), key=lambda u: (_dist(fv, u, k), u == "E0"))
+        src = st[0] if winner == "E0" else st[1]
+        np.testing.assert_array_equal(out[k], np.asarray(src.data)[k - fv.talls_per_estacio[winner][0]])
+
+
+def test_ff_map_with_different_resolution_creates_no_new_values():
+    _, _, truth = long_phantom()
+    ff = ff_map_from_truth(truth)
+    st, _ = make_stations([Block(0, 10), Block(6, 10, downsample=2)], source=ff, sequence=SequenceClass.DIXON_FF)
+    fv = fuse_stations(st, weighted=False)
+    allowed = np.union1d(np.asarray(st[0].data).ravel(), np.asarray(st[1].data).ravel())
+    vals = fv.volume.data[np.isfinite(fv.volume.data)]
+    assert np.isin(vals, allowed).all(), "el mapa fusionat conté valors que no existien"
 
 
 def test_ff_map_with_weighted_true_is_refused():
-    a = make_station("A", z_top_mm=0.0, n_slices=5, sequence=SequenceClass.DIXON_FF)
+    st, _ = make_stations([Block(0, 5)], sequence=SequenceClass.DIXON_FF)
     with pytest.raises(StationFusionError) as e:
-        fuse_stations([a], weighted=True)
+        fuse_stations(st, weighted=True)
     assert e.value.codi == "MAPA_PONDERAT"
 
 
 def test_motion_between_stations_is_detected_not_corrected():
-    a, b = _two_overlapping(shift_xy=(3.0, 0.0), sigma=5.0, seed=1)
-    fv = fuse_stations([a, b], weighted=True)
+    st, _ = make_stations([Block(0, 12), Block(8, 12, shift_px=(0, 3))], sigma=0.02)
+    fv = fuse_stations(st, weighted=True)
     assert fv.moviment_entre_estacions
     (m,) = fv.moviment_detall
-    assert m["estacio"] == "B" and m["estat"] == "avaluat"
+    assert m["estacio"] == "E1" and m["estat"] == "avaluat" and m["n_talls"] == 4
     assert abs(m["desplacament_px"][1]) == pytest.approx(3.0, abs=0.3)
     assert abs(m["desplacament_px"][0]) < 0.3
+    assert abs(m["desplacament_mm"][1]) == pytest.approx(3.0, abs=0.3)
 
 
-def test_no_motion_with_noise():
-    a = make_station("A", z_top_mm=0.0, n_slices=12, sigma=8.0, seed=2)
-    b = make_station("B", z_top_mm=-8 * SZ, n_slices=12, sigma=8.0, seed=3)
-    fv = fuse_stations([a, b], weighted=True)
+def test_no_motion_with_noise_and_gain():
+    st, _ = make_stations([Block(0, 12), Block(8, 12, gain=1.4)], sigma=0.03)
+    fv = fuse_stations(st, weighted=True)
     assert not fv.moviment_entre_estacions
     assert np.hypot(*fv.moviment_detall[0]["desplacament_px"]) < 0.5
 
 
-def test_different_inplane_resolution_and_fov():
-    a = make_station("A", z_top_mm=0.0, n_slices=10, spacing=(1.0, 1.0, SZ))
-    b = make_station(
-        "B", z_top_mm=-6 * SZ, n_slices=10, spacing=(0.7, 0.7, SZ), shape_yx=(150, 260), origin_xy=(-90.0, -52.0)
-    )
-    fv = fuse_stations([a, b], weighted=True)
-    assert fv.volume.geometry.spacing_mm[:2] == pytest.approx((0.7, 0.7))
-    data = fv.volume.data
-    assert fv.talls_per_estacio["B"][0] == 0
-    assert np.isnan(data[0]).any(), "fora del FOV de B (estació petita) hi ha d'haver NaN"
-    assert not np.isnan(data[-1]).any(), "A cobreix tota la graella en pla"
-    finite = np.isfinite(data)
-    err = np.abs(data[finite] - _truth(fv.volume)[finite])
-    # Interpolació lineal d'un camp amb vores de ~1,5 mm i amplitud ~1000: error petit al pla,
-    # concentrat a les vores (volum parcial). Llindars de test, no clínics.
-    assert np.median(err) < 5.0 and np.percentile(err, 99) < 60
+def test_different_inplane_resolution_and_fov_stay_aligned():
+    """E1 amb píxel de 2 mm i FOV retallat: graella d'1 mm, NaN fora del FOV i cap desplaçament."""
+    blocks = [Block(0, 10), Block(6, 10, downsample=2, crop=(slice(10, 118), slice(20, 204)))]
+    st, _ = make_stations(blocks)
+    fv = fuse_stations(st, weighted=True)
+    assert fv.volume.geometry.spacing_mm == pytest.approx((1.0, 1.0, SZ))
+    data, truth = fv.volume.data, _truth_on(fv)
+    k = fv.talls_per_estacio["E1"][1]  # tall només d'E1
+    sl = data[k]
+    assert np.isnan(sl[:5]).all() and np.isnan(sl[:, :15]).all(), "fora del FOV d'E1 hi ha d'haver NaN"
+    valid = np.isfinite(sl)
+    rows, cols = np.flatnonzero(valid.any(1)), np.flatnonzero(valid.any(0))
+    box = np.s_[rows[0] : rows[-1] + 1, cols[0] : cols[-1] + 1]
+    shift, _, _ = phase_cross_correlation(truth[k][box], np.nan_to_num(sl[box]), upsample_factor=10)
+    assert np.hypot(*shift) < 0.3, "l'estació remostrejada ha de quedar alineada amb la veritat"
 
 
-def test_lateralitat_preserved_with_flipped_x_axis():
-    """Un vòxel en una posició RAS coneguda continua a la mateixa posició RAS després de fusionar."""
-    def marker(x, y, z, shift_xy=(0, 0)):
-        return np.where((np.abs(x - 40) < 0.5) & (np.abs(y - 10) < 0.5), 5000.0, 0.0) + thigh_intensity(x, y, z)
-
-    a = make_station("A", z_top_mm=0.0, n_slices=6, flip_x=True, intensity=marker)
-    b = make_station("B", z_top_mm=-4 * SZ, n_slices=6, flip_x=True, intensity=marker)
-    fv = fuse_stations([a, b], weighted=True)
-    assert np.sign(fv.volume.geometry.affine_ras[0, 0]) == -1  # orientació original conservada
-    k, j, i = np.unravel_index(np.nanargmax(fv.volume.data), fv.volume.data.shape)
-    x, y, _, _ = fv.volume.geometry.affine_ras @ np.array([i, j, k, 1.0])
-    assert x == pytest.approx(40, abs=0.6) and y == pytest.approx(10, abs=0.6)
+def test_lateralitat_and_mask_overlay_after_fusion():
+    """Les màscares de veritat portades a la graella fusionada cauen sobre el múscul correcte i la
+    lateralitat surt de l'afí (R3: columna 0 = dreta del pacient)."""
+    st, (img, masks, truth) = make_stations([Block(0, 10), Block(6, 10)])
+    fv = fuse_stations(st, weighted=True)
+    geom, shape = fv.volume.geometry, fv.volume.data.shape
+    for rid, side in (("cuixa.vast_lateral.D", 1), ("cuixa.vast_lateral.E", -1)):
+        m = mask_to_geometry(masks[rid], geom, shape)
+        k, j, i = np.argwhere(m.data).mean(axis=0)
+        assert np.sign(ras_of_index(geom.affine_ras, k, j, i)[0]) == side
+    sart = mask_to_geometry(masks["cuixa.sartori.D"], geom, shape).data
+    core = np.stack([ndimage.binary_erosion(s, iterations=1) for s in sart])
+    assert np.mean(fv.volume.data[core]) == pytest.approx(300.0, abs=1.0)  # múscul sa (0 % de greix)
 
 
 def test_single_station_identity_and_inputs_untouched():
-    a = make_station("A", z_top_mm=0.0, n_slices=5, dtype=np.uint16)
+    st, _ = make_stations([Block(0, 5)])
+    a = dataclasses.replace(st[0], data=np.asarray(st[0].data).astype(np.uint16))
+    a.data.flags.writeable = False
     before = np.asarray(a.data).copy()
     fv = fuse_stations([a], weighted=True)
     np.testing.assert_array_equal(fv.volume.data, before.astype(np.float32))
     np.testing.assert_allclose(fv.volume.geometry.affine_ras, a.geometry.affine_ras)
     np.testing.assert_array_equal(a.data, before)
     assert a.data.flags.writeable is False and a.es_original is True
-    assert fv.volume.series.estacio_estimada == "cuixa"
 
 
 def test_small_z_misalignment_is_absorbed_and_traced():
-    a = make_station("A", z_top_mm=0.0, n_slices=8)
-    b = make_station("B", z_top_mm=-6 * SZ - 1.0, n_slices=8)  # 1 mm de desalineació
-    fv = fuse_stations([a, b], weighted=True)
-    assert fv.residu_z_mm["B"] == pytest.approx(-1.0, abs=1e-6)
+    st, _ = make_stations([Block(0, 8), Block(6, 8, z_offset_mm=1.0)])
+    fv = fuse_stations(st, weighted=True)
+    assert abs(fv.residu_z_mm["E1"]) == pytest.approx(1.0, abs=1e-6)
+    assert fv.residu_z_mm["E0"] == 0.0
+
+
+def _flip_x(vol):
+    a = np.asarray(vol.geometry.affine_ras).copy()
+    a[:3, 0] *= -1
+    return dataclasses.replace(vol, geometry=dataclasses.replace(vol.geometry, affine_ras=a))
+
+
+def _respace_z(vol, sz):
+    a = np.asarray(vol.geometry.affine_ras).copy()
+    a[:3, 2] *= sz / SZ
+    sp = vol.geometry.spacing_mm
+    return dataclasses.replace(vol, geometry=dataclasses.replace(vol.geometry, affine_ras=a, spacing_mm=(sp[0], sp[1], sz)))
+
+
+def _series(vol, **kw):
+    return dataclasses.replace(vol, series=dataclasses.replace(vol.series, **kw))
+
+
+def _pair(b1=Block(6, 6)):
+    st, _ = make_stations([Block(0, 6), b1])
+    return st
 
 
 @pytest.mark.parametrize(
     "build, codi",
     [
         (lambda: [], "LLISTA_BUIDA"),
-        (lambda: [make_station("A", z_top_mm=0, n_slices=4, z_reinicia=True)], "Z_REINICIA"),
-        (
-            lambda: [
-                make_station("A", z_top_mm=0, n_slices=4),
-                make_station("B", z_top_mm=-40, n_slices=4, sequence=SequenceClass.STIR),
-            ],
-            "SEQUENCIA_MIXTA",
-        ),
-        (
-            lambda: [make_station("A", z_top_mm=0, n_slices=4), make_station("B", z_top_mm=-40, n_slices=4, flip_x=True)],
-            "ORIENTACIO",
-        ),
-        (
-            lambda: [
-                make_station("A", z_top_mm=0, n_slices=4),
-                make_station("B", z_top_mm=-40, n_slices=4, spacing=(1, 1, 6.0)),
-            ],
-            "ESPAIAT_Z",
-        ),
-        (
-            lambda: [make_station("A", z_top_mm=0, n_slices=6), make_station("B", z_top_mm=-3 * SZ - 4.2, n_slices=6)],
-            "DESALINEACIO_Z",
-        ),
-        (
-            # «tibia» i «tibia-2»: mateixa regió, FOV diferent
-            lambda: [
-                make_station("tibia", z_top_mm=0, n_slices=10),
-                make_station("tibia-2", z_top_mm=-SZ, n_slices=9, shape_yx=(100, 200), origin_xy=(-100, -50)),
-            ],
-            "SERIE_REPETIDA",
-        ),
+        (lambda: [_series(_pair()[0], z_reinicia=True)], "Z_REINICIA"),
+        (lambda: [_pair()[0], _series(_pair()[1], sequence=SequenceClass.STIR)], "SEQUENCIA_MIXTA"),
+        (lambda: [_pair()[0], _flip_x(_pair()[1])], "ORIENTACIO"),
+        (lambda: [_pair()[0], _respace_z(_pair()[1], 6.0)], "ESPAIAT_Z"),
+        (lambda: _pair(Block(6, 6, z_offset_mm=SZ / 2)), "DESALINEACIO_Z"),
+        # «tibia» i «tibia-2»: mateixa regió, FOV diferent
+        (lambda: _pair(Block(0, 6, crop=(slice(0, 120), slice(0, 200)))), "SERIE_REPETIDA"),
     ],
 )
 def test_unsafe_inputs_fail_closed(build, codi):
@@ -232,26 +245,22 @@ def test_unsafe_inputs_fail_closed(build, codi):
 
 
 def test_corrupt_data_fails_closed():
-    import dataclasses
-
-    a = make_station("A", z_top_mm=0, n_slices=4)
-    with pytest.raises(StationFusionError) as e:
-        fuse_stations([dataclasses.replace(a, data=np.zeros((4, 10)))], weighted=True)
-    assert e.value.codi == "DIMENSIONS"
+    (a,) = make_stations([Block(0, 4)])[0]
     bad = np.asarray(a.data).copy()
     bad[0, 0, 0] = np.inf
-    with pytest.raises(StationFusionError) as e:
-        fuse_stations([dataclasses.replace(a, data=bad)], weighted=True)
-    assert e.value.codi == "VALORS_NO_FINITS"
-    with pytest.raises(StationFusionError) as e:
-        fuse_stations([dataclasses.replace(a, data=np.full((4, 8, 8), np.nan, np.float32))], weighted=True)
-    assert e.value.codi == "VALORS_NO_FINITS"
+    cases = {
+        "DIMENSIONS": [np.zeros((4, 10)), np.zeros((4, 8, 8, 3)), np.zeros((4, 8, 8), dtype=bool)],
+        "VALORS_NO_FINITS": [np.full((4, 8, 8), np.nan, np.float32), bad],
+    }
+    for codi, arrays in cases.items():
+        for arr in arrays:
+            with pytest.raises(StationFusionError) as e:
+                fuse_stations([dataclasses.replace(a, data=arr)], weighted=True)
+            assert e.value.codi == codi
 
 
 def test_spacing_convention_mismatch_fails_closed():
-    import dataclasses
-
-    a = make_station("A", z_top_mm=0, n_slices=4)
+    (a,) = make_stations([Block(0, 4)])[0]
     geom = dataclasses.replace(a.geometry, spacing_mm=(SZ, 1.0, 1.0))  # ordre (z, y, x): no és la convenció
     with pytest.raises(StationFusionError) as e:
         fuse_stations([dataclasses.replace(a, geometry=geom)], weighted=True)
@@ -259,7 +268,7 @@ def test_spacing_convention_mismatch_fails_closed():
 
 
 def test_grid_size_guard():
-    a = make_station("A", z_top_mm=0, n_slices=4)
+    (a,) = make_stations([Block(0, 4)])[0]
     with pytest.raises(StationFusionError) as e:
         fuse_stations([a], weighted=True, max_voxels=1000)
     assert e.value.codi == "GRAELLA_MASSA_GRAN"
