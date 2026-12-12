@@ -293,7 +293,7 @@ Marqueu cada casella quan la PR sigui a `main`.
 - [ ] Asimetria (JA-4)
 - [ ] Distribució espacial (JA-7)
 - [x] Fingerprint i validació (esquema provisional)
-- [ ] Efectes del QC sobre les mesures (JR-2, D5)
+- [x] Efectes del QC sobre les mesures (JR-2, D5)
 - [ ] Esquema oficial de [PS] (JR-6)
 - [x] Signes (trefoil)
 - [ ] Contractes H1–H3 verificats (JR-9)

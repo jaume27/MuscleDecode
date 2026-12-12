@@ -95,7 +95,7 @@ python -B -m pytest -q -p no:cacheprovider tests/unit/model
 | F3 | **D5:** `FusedLike` i `QCLike` (`protocols.py`) són interfícies estructurals amb els camps de la PROPOSTA §9.2. No s'importa cap codi de R2. | [PROPOSTA] |
 | F4 | **D6:** `signes` pot ser `None`. `attach_signs(fp, signes)` en retorna una còpia amb els signes substituïts, les seves limitacions actualitzades i tot revalidat. | [PROPOSTA] |
 | F5 | **D7:** `build_fingerprint_expert(study, regions, config_sha256, versions)` per a la Ruta C. Només accepta dades amb `origen="expert"`, té les capacitats totes a `false`, deixa constància amb la incidència `sense_motor1` i no fa agregats. | [PROPOSTA] |
-| F6 | El builder **no modifica cap mesura** ni decideix què és avaluable. Les entrades no canvien, i un test ho comprova. | [FONT §8.9] |
+| F6 | El builder **no modifica cap mesura** ni decideix què és avaluable. Les entrades no canvien, i un test ho comprova. **Excepció (JR-2):** els efectes declarats pel QC, sobre còpies (vegeu QE1). | [FONT §8.9] |
 | F7 | `qc.error_orientacio = True` → `FingerprintBuildError`: el cas s'atura i no hi ha fingerprint. | [FONT §9.2, PS 2.5] |
 | F8 | `capacitats` ha de tenir exactament les 7 claus i totes booleanes. Si no, error. | [FONT] |
 | F9 | Les limitacions de `capacitats` van a `no_avaluable[]` només quan el codi és inequívoc. Si falta la seqüència, `SEQUENCIA_ABSENT`; per a `grau_atrofia`, `SENSE_NORMA_REFERENCIA`. Una capacitat fallida per QC (p. ex. `topografia`) no té cap dels 5 codis i es queda a `capacitats` i a `qc.incidencies`. | [PROPOSTA / PENDENT] |
@@ -233,3 +233,53 @@ Correccions d'una revisió de correcció de tot el codi de R4, cadascuna amb un 
 | R7 | Motor 2: en una condició de preservació relativa (`comparar_amb`), `Q` és el mínim de la qualitat dels dos músculs. Heurístic, com K16. | [PROPOSTA] |
 | R8 | `tools/eval/ranking`: `S` pot ser un real de numpy (com admet `DiseaseScore`), mai booleà. | [PROPOSTA] |
 | R9 | Pendents de `model` (congelat, cal acord): `Mesura.to_dict` copia `parametres` sense normalitzar-los a JSON, i `validate` no detecta un `NaN` de numpy dins de `parametres`. Proposta: passar `parametres` pel mateix normalitzador que el `detall` del QC. | [PENDENT] |
+
+## JR-2 · `r4/jr2-qc-efectes`
+
+Decisió D5 / compatibilitat C9: **el fingerprint aplica els efectes del QC a les mesures**, amb una
+sola taula declarativa a `muscledecode/processing/fingerprint/qc_effects.py`. `build_fingerprint`
+la crida en un sol punt (`_qc_effects`), després de validar `qc` i `capacitats` i abans d'assemblar.
+`model/` no canvia.
+
+### Taula «incidència → mesures afectades → codi»
+
+| Incidència (`tipus` de `run_qc`) | Abast | Mesures afectades | `motiu_codi` | Etiqueta |
+|---|---|---|---|---|
+| `truncament` | `regio`: només l'`id_regio` de l'abast | `mesures.volum` | `QC_ARTEFACTE` | [FONT C9 + `efecte` del QC: «volum complet no avaluable»] · codi [PROPOSTA] |
+| `talls_oblics` | `os`: `femur.D/E` → cuixa del costat; `tibia.D/E` → cama del costat | `mesures.csa_max`, `mesures.focus_max_mm2`, `mesures.n_focus` | `QC_ARTEFACTE` | [FONT C9: «àrees no fiables»; `efecte`: «abans de mesurar àrees»] per a les àrees · `n_focus` (depèn del llindar en mm²), os → estació i codi [PROPOSTA] |
+| `intercanvi_greix_aigua` | `global` | `mesures.pdff` | `INTERCANVI_GREIX_AIGUA` | [FONT `efecte` del QC] · abast global [PROPOSTA] |
+| `rang_fisic_ff` | `global` | `mesures.pdff` | `QC_ARTEFACTE` | [FONT `efecte`: «s'atura el càlcul de PDFF»] · codi [PROPOSTA] |
+| `capacitats.grau_t1 = false` | totes les regions | `mesures.fraccio_area_greix_t1`, `mesures.n_focus`, `mesures.focus_max_mm2`, `escales.mercuri_intern_0_5` | `SEQUENCIA_ABSENT` si no hi ha T1; si n'hi ha, `QC_ARTEFACTE` | [FONT C9] · llista de mesures i cas «amb T1» [PROPOSTA] |
+
+Incidències **sense efecte** sobre les mesures (`SENSE_EFECTE`, cadascuna amb el seu motiu al codi):
+
+| Incidència | Per què | Etiqueta |
+|---|---|---|
+| `moviment_entre_estacions` | L'`efecte` declarat és «revisar contorns al solapament»: una acció de revisió. Es queda a `qc.incidencies` i a les limitacions de l'informe. **A confirmar amb el Joan** (alternativa: invalidar `volum`/`csa_max` de les regions de l'estació). | [PROPOSTA] |
+| `gruix_tall` | Afecta el gradient proximal–distal i la topografia (`capacitats.topografia`). Cap mesura actual en depèn: la distribució radial (JA-7) és en pla. | [PENDENT: quan hi hagi mesures de topografia] |
+| `buit_cobertura` | Els músculs que travessen el buit ja surten com a `truncament` en z (`mask_truncation`). | [PROPOSTA] |
+| `z_reinicia`, `mascara_buida`, `orientacio` | Acció de `io`; R3 ja dona `MASCARA_INSUFICIENT` o no construeix la regió; `error_orientacio` atura el cas abans. | [FONT codi de R2/R3] |
+| Ghosting | No és una incidència: només `puntuacio_estacio`. Cap font fixa un llindar d'incidència ([PS 2.5], comentari de `run_qc`). No s'inventa. | [FONT] |
+
+### Regles
+
+| # | Decisió | Etiqueta |
+|---|---|---|
+| QE1 | Una mesura afectada passa a `no_avaluable` amb el codi de la taula. `valor`, `unitat` i `incertesa` desapareixen (mai 0). Es conserven `origen`, `metode`, `sequencia`, `capa` i `criteri_ref`, i a `parametres` s'hi afegeix `efecte_qc` amb el camí de la causa (`qc.incidencies[i]` o `capacitats.<x>`). | [FONT §8.8] / [PROPOSTA] |
+| QE2 | El `motiu` cita la incidència: `Efecte del QC (qc.incidencies[i], «tipus», abast …): <efecte declarat pel QC>.` | [PROPOSTA] |
+| QE3 | Només s'invaliden valors del Motor 1 `avaluable`. Un `no_avaluable` existent conserva el seu codi i motiu (no se sobreescriu), i els valors experts no es toquen. | [PROPOSTA] |
+| QE4 | Si dues causes afecten el mateix camp, guanya la primera (ordre de `qc.incidencies`, després les capacitats): el resultat és determinista. | [PROPOSTA] |
+| QE5 | **Derivats:** `escales` amb `derivat_de` cap a una mesura invalidada, i `distribucio`/`contralateral` amb `parametres.mesura_font` igual a la clau (a `contralateral`, de qualsevol regió de `parametres.parella`), passen també a `no_avaluable` amb el mateix codi. Els agregats ja propaguen el codi del membre (F12). | [PROPOSTA] |
+| QE6 | Un `tipus` que no és a cap taula, o una incidència sense `tipus`/`abast`/`efecte`, fa fallar la construcció (`FingerprintBuildError`). Una comprovació nova de R2 s'ha d'afegir a la taula. Un test llegeix `processing/qc/report.py` i comprova que tots els `_inc("…")` hi són. | [PROPOSTA] |
+| QE7 | `abast` sense el format esperat en una fila `os` → totes les regions (falla en tancat). Un `abast` de `truncament` que no coincideix amb cap regió no afecta res. | [PROPOSTA] |
+| QE8 | `intercanvi_greix_aigua` amb abast `fused_ff` invalida la PDFF de **totes** les regions: el fingerprint no té la geometria del mapa FF per saber quins músculs hi ha als talls del clúster. Si R2 posa els `id_regio` afectats a l'abast, es pot canviar la fila a `regio`. | [PROPOSTA, a confirmar amb el Pol] |
+| QE9 | `capacitats.pdff = false` **no** és a la taula: si arriba una PDFF avaluable sense cap incidència `rang_fisic_ff`, la validació continua fallant en tancat (V7). | [PROPOSTA] |
+| QE10 | `capacitats.volum`, `edema`, `topografia` i `dti` no invaliden cap mesura actual: cap clau de mesura hi correspon sense ambigüitat. | [PENDENT] |
+| QE11 | Els signes passats directament a `build_fingerprint` s'avaluen abans dels efectes. L'ordre recomanat continua sent `build_fingerprint` → `evaluate_signs(fp)` → `attach_signs` (F4), que ja llegeix les mesures corregides. | [PROPOSTA] |
+| QE12 | Els codis són provisionals: quan arribi l'esquema de [PS] (T16), `QC_ARTEFACTE` de `truncament`, `talls_oblics` i `rang_fisic_ff` es pot substituir pel codi oficial (`# TODO(pendent)` al codi). | [PENDENT §8.1] |
+
+### Impacte als companys
+
+- **Joan (R1, `app`):** cap canvi de signatura. `RunAnalysis` passa el `QCReport` a `build_fingerprint` com fins ara i les mesures afectades surten `no_avaluable` amb el motiu. Si una comprovació nova de R2 arriba abans que la taula, l'anàlisi s'atura amb `FingerprintBuildError` (falla en tancat). Cal confirmar el tractament de `moviment_entre_estacions` (D5).
+- **Pol (R2):** cap canvi. Si afegeix un `tipus` nou a `run_qc`, cal afegir-lo a la taula a la mateixa PR (un test de R4 ho detecta). QE8: si pot, que l'abast de `intercanvi_greix_aigua` digui quins músculs toca.
+- **Jaume (R3):** cap canvi. `fat_t1` continua sense llegir el QC (C9). Les mesures de R3 han de portar `parametres.mesura_font` als derivats (ja ho fan `asymmetry.py` i `spatial.py`) i `derivat_de` a les escales (ja ho fa `mercuri.py`).
