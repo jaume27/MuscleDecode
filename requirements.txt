@@ -1,4 +1,5 @@
-# Dependències de MuscleDecode (JR-1 · A2). Instal·lació: pip install -r requirements.txt
+# Dependències d'execució de MuscleDecode (JR-1 · A2, JR-15). Són les `Requires-Dist` del paquet.
+# Instal·lació per desenvolupar i provar: pip install -r requirements-dev.txt
 # Mínims [PROPOSTA]: els que el codi necessita (API usades) o els provats a Windows (Python 3.12).
 # Sense matplotlib (cap mòdul l'importa).
 
@@ -20,8 +21,3 @@ pyqtgraph>=0.13
 jsonschema>=4.18          # validate.py; resol $ref locals amb `referencing`
 PyYAML>=6.0
 Jinja2>=3.1
-
-# Proves
-pytest>=7.4
-nibabel>=5.2
-scikit-learn>=1.4

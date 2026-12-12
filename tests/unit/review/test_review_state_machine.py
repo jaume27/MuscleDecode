@@ -35,7 +35,7 @@ def test_transicions_basiques(sm, decisio, estat):
     assert f.estat == estat
     [e] = m.audit
     assert (e.usuari, e.finding_id, e.abans, e.despres) == ("metge1", "volum", "proposada", estat)
-    assert e.detall == f"decisio={decisio}"
+    assert e.detall == f"decisio={decisio}; versio={m.version('volum')[:12]}"  # JR-12: versió calculada
 
 
 def test_no_avaluable_exigeix_motiu_i_l_audita(sm):
@@ -63,7 +63,7 @@ def test_tornar_a_corregir_es_permet(sm):
     m, _ = sm
     m.apply(ReviewDecision("volum", "corregir", correccio={"grau": 2}), "metge1")
     m.apply(ReviewDecision("volum", "corregir", correccio={"grau": 3}), "metge1")
-    assert [e.detall for e in m.audit] == ["decisio=corregir; correccio={grau: 2}", "decisio=corregir; correccio={grau: 3}"]
+    assert [e.detall.rsplit("; versio=", 1)[0] for e in m.audit] == ["decisio=corregir; correccio={grau: 2}", "decisio=corregir; correccio={grau: 3}"]
 
 
 def test_canviar_una_decisio_ja_presa(sm):

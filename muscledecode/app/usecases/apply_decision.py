@@ -29,6 +29,7 @@ from typing import Callable, Optional
 from muscledecode.app.events import EventBus, FindingUpdated
 from muscledecode.app.session import AuditEntry, Session, valida_usuari
 from muscledecode.domain.review import ReviewStateMachine, utc_now_iso
+from muscledecode.domain.report.versioning import version_fn
 from muscledecode.model.types import AuditEntry as DomainAuditEntry
 from muscledecode.model.types import Finding, ReviewDecision
 
@@ -94,7 +95,10 @@ class ApplyDecision:
         if not self.session.is_open:
             raise ReviewError("no hi ha cap estudi obert")
         scratch: list[DomainAuditEntry] = []
-        updated = step(ReviewStateMachine(self.session.findings, scratch, clock=self._clock))
+        machine = ReviewStateMachine(self.session.findings, scratch, clock=self._clock,
+                                     version_of=version_fn(self.session.fingerprint or {}),
+                                     records=self.session.decisions)
+        updated = step(machine)
         self.session.audit.extend(_session_entry(e) for e in scratch)
         self.bus.publish(FindingUpdated(updated.id))
         return updated

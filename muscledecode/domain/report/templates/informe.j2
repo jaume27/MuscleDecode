@@ -1,6 +1,9 @@
 {#- TODO(pendent): format provisional en text; el format final l'han de decidir els mentors. -#}
 {#- Cada frase surt de Report: aquí no s'escriu cap xifra ni cap qualificació. -#}
 INFORME DE RM MUSCULAR (MuscleDecode, ús de recerca)
+{% if provisional %}
+Esquema provisional pendent de confirmació.
+{% endif %}
 Pseudònim: {{ informe.capcalera.id_pseudonim }} | Ruta: {{ informe.capcalera.ruta }} | Esquema: {{ informe.capcalera.esquema }} | Configuració: {{ informe.capcalera.config_sha256 }}
 {% for seccio in seccions %}
 

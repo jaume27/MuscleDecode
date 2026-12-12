@@ -64,6 +64,7 @@ class Session:
     usuari: Optional[str] = None
 
     sintetic: bool = False
+    decisions: dict[str, Any] = field(default_factory=dict)  # DecisionRecord per versió de troballa
     compartiments: Optional[ThighPreview] = None  # separat dels contorns experts
 
     @property
@@ -78,6 +79,7 @@ class Session:
         self.derived.clear()
         self.regions.clear()
         self.findings.clear()
+        self.decisions.clear()
         self.referencies.clear()
         self.qc = None
         self.fingerprint = None
@@ -96,6 +98,7 @@ class Session:
         self.compartiments = None
         self.study = None
         self.sintetic = False
+        self.decisions.clear()
         self.fingerprint = None
         self.qc = None
         self.geometria_referencies = None

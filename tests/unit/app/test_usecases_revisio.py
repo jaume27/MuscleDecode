@@ -403,6 +403,25 @@ def test_enabled_with_fictitious_profiles_scores_without_touching_findings():
     assert sug.referencies == ["Perfil fictici"] and s.findings == {}
 
 
+def test_motor2_requires_version_and_reference_evidence_to_show_results():
+    s, b = Session(), EventBus()
+    s.study = fpx.study()
+    s.fingerprint = kbx.sartori_case()
+    records = kbx.sartori_records()
+    def engine():
+        kb = KnowledgeBase.from_records("v2", records)
+        return ComparePatterns(s, b, kb, enabled=True, policy=ScoringPolicy(0.0, None))
+    assert engine().for_review(approved_version="v2") is None
+    for row in records:
+        row["font"] = "Referència de prova"
+    assert engine().for_review() is None
+    assert engine().for_review(approved_version="v1") is None
+    assert engine().for_review(approved_version="v2").scores
+    s.fingerprint = {"regions": []}
+    assert engine().for_review(approved_version="v2") is None
+    assert not s.findings
+
+
 # --- capes i seguretat --------------------------------------------------------------------------
 
 MODULES = ("apply_decision", "build_report", "compare_patterns")

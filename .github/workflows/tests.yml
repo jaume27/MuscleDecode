@@ -31,10 +31,12 @@ jobs:
       - name: Dependències
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt
+          python -m pip install -r requirements-dev.txt
       - name: Instal·lació i recursos del paquet fora del codi font
         run: |
           python -m pip install --no-deps .
-          python -I tests/installed_smoke.py
+          cd "${{ runner.temp }}"
+          python -I "${{ github.workspace }}/tests/installed_smoke.py"
+          python -I "${{ github.workspace }}/.github/scripts/check_installed_package.py" --require-installed
       - name: Proves
         run: python -m pytest -q

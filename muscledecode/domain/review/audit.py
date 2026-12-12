@@ -47,7 +47,12 @@ def describe_correction(correccio: Optional[Mapping[str, Any]]) -> Optional[str]
 
 
 class AuditLog:
-    """Envolcall d'una ``list[AuditEntry]`` compartida (p. ex. ``Session.audit`` de R1)."""
+    """Envolcall d'una ``list[model.types.AuditEntry]`` compartida.
+
+    No és ``Session.audit``: aquesta llista és de ``app.session.AuditEntry`` (``accio``, ``detall``,
+    ``usuari``) i ``AuditLog`` la rebutja (``TypeError``). ``ApplyDecision`` dona a la màquina una
+    llista temporal i en copia les entrades a ``Session.audit`` (U3 de JR-4).
+    """
 
     def __init__(self, entries: Optional[list[AuditEntry]] = None, *, clock: Clock = utc_now_iso) -> None:
         if entries is None:
