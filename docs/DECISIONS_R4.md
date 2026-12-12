@@ -184,7 +184,7 @@ Capa `domain`: importa només la biblioteca estàndard, `jinja2`, `muscledecode.
 | RP2 | Frases deterministes a `phrasing.py`, en català i amb coma decimal. `fraccio_area_greix_t1` → «proporció de l'àrea muscular amb senyal de greix en T1»; `pdff` → «PDFF (Dixon)». Una clau sense terme surt entre cometes, sense inventar-ne el nom. | [FONT §5.7, §9.4] |
 | RP3 | `ReportSentence` (text, id_regio, camp, evidencia) més `tipus` (tècnica, observació, mesura, context, hipòtesi, limitació, referència) i `finding_id`. `tipus` separa observació, mesura, context i hipòtesi. | [FONT §9.4] / [PROPOSTA] |
 | RP4 | Contracte comprovat en tancat (`check_report`): cada frase té camp; si no és `plantilla`, el camp existeix al fingerprint; les frases `plantilla` no porten xifres; les de regió porten `id_regio` i evidència d'aquesta regió; mai «fracció de greix» (només s'admet «fracció de greix física»); tots els `no_avaluable[]` surten a limitacions. | [FONT §9.4, PS 4.3] |
-| RP5 | **D16:** `build_report` llança `ReportNotReadyError` si hi ha alguna `proposada`. Les `rebutjada` no surten. Les `no_avaluable` marcades pel metge van a limitacions. Les `corregida` surten amb el valor actual del fingerprint i «corregit a la revisió». | [PROPOSTA] |
+| RP5 | **D16:** `build_report` llança `ReportNotReadyError` si hi ha alguna `proposada` o `corregida` (vegeu R3 de la revisió posterior). Les `rebutjada` no surten. Les `no_avaluable` marcades pel metge van a limitacions. | [PROPOSTA] |
 | RP6 | Les frases es regeneren des del fingerprint validat; no es copia `Finding.afirmacio`, excepte al Motor 2, que no té camp al fingerprint (`motor2[H]`, només a «patrons»). | [PROPOSTA] |
 | RP7 | Ordre: tècnica (ruta, camp magnètic, sèries, capacitats), troballes (ordre del catàleg), patrons (signes com a concordança, «es compleixen n de m…, no un diagnòstic»; hipòtesis del Motor 2 «sobre 100, no és una probabilitat»), limitacions (capacitats sense codi, incidències i comprovacions de QC, `no_avaluable[]`, dependències de calibratge local i de referència adulta), referències. | [FONT §9.4] |
 | RP8 | `calibrat_localment` i `referencia_adulta: true` surten a limitacions només quan la frase que en depèn és a l'informe. | [FONT §9.4] |
@@ -217,3 +217,19 @@ Capa `domain`: importa només la biblioteca estàndard, `jinja2`, `muscledecode.
 | E10 | `summarize_by_patient`: primer la mitjana dins de cada pacient i després entre pacients. Els `nan` es compten a part. Amb un sol pacient, avís explícit. `min_pacients` és obligatori i **sense valor per defecte**: per sota, les estadístiques es suprimeixen. | [FONT §12.3] / [PENDENT] |
 | E11 | **D18:** el test transversal de no escriptura de R4 és a `tests/unit/r4_security/test_no_disk_writes_r4.py`. S'executa en un subprocés `python -B -I` amb el hook instal·lat abans de cap import, cobreix tot R4 i comprova que l'arbre del repo no canvia. Un test de control comprova que el hook detecta les escriptures. El de tota l'app és de R1. | [PROPOSTA] |
 | E12 | `test_layer_imports_r4.py` resol també els imports relatius i comprova les regles de capes de tots els paquets de R4. | [FONT §7.1] |
+
+## Revisió posterior · `r4/review-fixes`
+
+Correccions d'una revisió de correcció de tot el codi de R4, cadascuna amb un test que falla sense la correcció.
+
+| Id | Decisió | Etiqueta |
+|---|---|---|
+| R1 | Una sèrie sense `SliceThickness` (C8 de R1: `gruix_tall_mm=None`) ja no trenca el fingerprint: la clau s'omet i no s'inventa cap valor. El tipus de `SeriesInfo.gruix_tall_mm` encara diu `float`: posar-hi `Optional[float]` és un canvi de `model` que queda proposat a part. | [FONT R1 C8] / [PENDENT] |
+| R2 | L'asimetria de grau també es detecta amb enters de numpy (`ValorEscala` ja els admetia). | [PROPOSTA] |
+| R3 | **D14 reforçat:** una troballa `corregida` compta com a pendent (`pending`, `can_close_report`) i `build_report` la rebutja: el fingerprint encara té el valor antic fins al recàlcul. Després del recàlcul torna a `proposada` i el metge l'accepta amb el valor nou; la correcció queda a l'auditoria. Ja no hi ha frases «corregit a la revisió». | [PROPOSTA] |
+| R4 | Les troballes revisades han de ser **exactament** les que proposa el fingerprint actual: si en falta alguna (no revisada) o en sobra alguna (d'un fingerprint anterior), `ReportNotReadyError`. Res s'omet en silenci. | [PROPOSTA] |
+| R5 | L'`id` d'una troballa atípica surt del contingut (`atypical_id`: `atipica:<tipus>:<camps_suport>`), no de la posició a la llista. El camí `troballes_atipiques[i]` es torna a calcular sobre el fingerprint actual. | [PROPOSTA] |
+| R6 | A «patrons», les hipòtesis marcades com a no avaluables entren abans de decidir el text per defecte, i l'avís de «rànquing exploratori» només surt si hi ha alguna hipòtesi puntuada acceptada. | [PROPOSTA] |
+| R7 | Motor 2: en una condició de preservació relativa (`comparar_amb`), `Q` és el mínim de la qualitat dels dos músculs. Heurístic, com K16. | [PROPOSTA] |
+| R8 | `tools/eval/ranking`: `S` pot ser un real de numpy (com admet `DiseaseScore`), mai booleà. | [PROPOSTA] |
+| R9 | Pendents de `model` (congelat, cal acord): `Mesura.to_dict` copia `parametres` sense normalitzar-los a JSON, i `validate` no detecta un `NaN` de numpy dins de `parametres`. Proposta: passar `parametres` pel mateix normalitzador que el `detall` del QC. | [PENDENT] |
