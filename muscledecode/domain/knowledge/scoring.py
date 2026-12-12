@@ -133,15 +133,21 @@ def _cap_groups(feats: list[Feature], base: dict[str, float], cap: Optional[floa
     return out
 
 
+def _check_q(q: Any, muscul: str) -> float:
+    q = float(q)
+    if not 0 <= q <= 1 or not math.isfinite(q):
+        raise ValueError(f"Q={q!r} fora de [0, 1] per a {muscul}")
+    return q
+
+
 def _evaluate_feature(fp, index, f: Feature, quality: QualityFn) -> tuple[Optional[float], Optional[float], tuple[str, ...]]:
     c = f.condicio
     conds = [c] if c.has_side else [c.on_side("D"), c.on_side("E")]
     ls, qs, det = [], [], []
     for cs in conds:
         o = evaluate_condition(fp, cs, _index=index)
-        q = float(quality(fp, cs.muscul))
-        if not 0 <= q <= 1 or not math.isfinite(q):
-            raise ValueError(f"Q={q!r} fora de [0, 1] per a {cs.muscul}")
+        # Preservació relativa: la comparació només és tan fiable com el pitjor dels dos músculs.
+        q = min(_check_q(quality(fp, m), m) for m in (cs.muscul, cs.comparar_amb) if m is not None)
         if o.estat == "no_avaluable":
             det.append(f"{cs.muscul}: desconegut ({o.motiu})")
         elif q == 0:

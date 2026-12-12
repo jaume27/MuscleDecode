@@ -172,6 +172,17 @@ def test_qualitat_zero_exclou_la_mesura():
     assert any("exclòs per qualitat" in d for d in det["Q"][0].detall)
 
 
+def test_qualitat_del_muscul_comparador_tambe_compta():
+    """Preservació relativa: amb el comparador poc fiable, la condició no pot pesar com si fos fiable."""
+    case = fx.fp(fx.region("cuixa.semitendinos.D", mercuri=1, confianca=0.9),
+                 fx.region("cuixa.semimembranos.D", mercuri=3, confianca=0.1))
+    recs = [fx.feature("r1", "R", "cuixa.semitendinos.D", "escales.mercuri_intern_0_5", "<",
+                       None, comparar_amb="cuixa.semimembranos.D")]
+    [r], _ = score_compatibility_detailed(case, _kb(recs), policy=POLICY)
+    assert r.S == pytest.approx(100.0)
+    assert r.cobertura == pytest.approx(0.1)  # min(0,9; 0,1), no 0,9
+
+
 def test_el_motor2_no_modifica_el_fingerprint():
     case = fx.sartori_case()
     abans = copy.deepcopy(case)
