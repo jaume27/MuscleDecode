@@ -1,4 +1,4 @@
-"""Seguretat de R2: fusió, pas de màscares i QC no escriuen al disc ni obren la xarxa (secció 13).
+"""Seguretat de R2: fusió, pas de màscares, segmentació i QC no escriuen al disc ni obren la xarxa (secció 13).
 
 El test oficial de no escriptura de tot el pipeline és de R1 (`tests/security/`); aquest cobreix R2.
 """
@@ -22,6 +22,7 @@ def test_r2_pipeline_neither_writes_nor_uses_network():
         from r2_helpers import Block, make_stations
         from muscledecode.processing.preproc import fuse_stations, mask_to_geometry, resample_nearest
         from muscledecode.processing.qc import run_qc
+        from muscledecode.processing.segmentation import ExpertImportSegmenter
         st, (img, masks, truth) = make_stations([Block(0, 6), Block(4, 6, gain=1.2)], sigma=0.02)
 
         def hook(event, args):
@@ -38,6 +39,9 @@ def test_r2_pipeline_neither_writes_nor_uses_network():
         ms = {k: mask_to_geometry(m, g, shape) for k, m in masks.items()}
         fem = resample_nearest(truth["referencies"]["femur"], img.geometry, g, shape, fill=False)
         run_qc([s.series for s in st], {s.series.series_uid: s for s in st}, fv, ms, referencies={"femur": fem})
+        seg = ExpertImportSegmenter().segment(fv.volume, {
+            "anotacions": masks, "referencies": truth["referencies"], "geometria_referencies": img.geometry})
+        run_qc([s.series for s in st], {s.series.series_uid: s for s in st}, fv, seg.masks, referencies=seg.referencies)
         print("OK")
         """
     )
