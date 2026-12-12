@@ -115,3 +115,52 @@ print(len(r.masks), sorted(r.referencies))   # 16 ['cos', 'femur', 'fons', 'grei
 | Contorns experts reals | Sense contorns, la ruta A/C i el Dice no són possibles | Anotacions autoritzades dels mentors | Només fantomes |
 | Format d'entrada de les anotacions reals | Aquí s'importen `MuscleMask`; el lector de fitxers d'anotacions (`sources.ExpertAnnotations`) és de R1 i no existeix | Acord R1–R2 sobre el format | — |
 | Connexió a `RunAnalysis` | Carpeta de R1 | Parlar-ho amb el Joan | Deixar-ho com està (mateix resultat amb el fantoma) |
+
+## PO-5 · Pla B per compartiments i confiança (`r2/po5-compartiments`)
+
+Apilada sobre `r2/po2-referencies`. Segons la PO-8 (`docs/r2_viabilitat_segmentacio.md`), la ruta A (models preentrenats) està bloquejada per Q4. Mentrestant, el segmentador automàtic disponible és el **pla B** del document mestre (9.2 [RD]).
+
+### `CompartmentSegmenter` (`segmentation/compartments.py`)
+
+Cuixa T1, per tall i per cuixa, tot en memòria i sense dependències noves:
+
+1. **Cuixes:** els dos components més grans de `body_mask`. La lateralitat es treu sempre de l'afí, i un test ho comprova amb columnes invertides.
+2. **Fèmur:** medul·la brillant tancada, que no toca la pell, amb una cortical fosca al voltant; després es dilata la gruixària de la cortical. Dice amb la veritat: ≥ 0,97.
+3. **Envolupant muscular:** la cuixa sense el greix subcutani. El gruix del subcutani es mesura en 180 raigs des del fèmur (el tram brillant que comença a la pell) i se'n pren el **quantil 25 en una finestra circular de ≈ 120°**. A això s'hi afegeix l'envolupant convexa del teixit fosc (components ≥ 50 mm²). Un múscul greixós **no** s'esborra (9.2).
+4. **Sectors** al voltant del fèmur, amb l'angle mesurat des de l'eix anterior cap a medial: anterior [−105°, 90°), medial [90°, 160°) i posterior la resta. Les fronteres segueixen aproximadament els septes, que surten de la línia aspra.
+
+Sortida: 6 `MuscleMask` (`cuixa.compartiment_{anterior,medial,posterior}.{D,E}`) amb `font="compartiments"`, `confianca=None` i **sempre `revisio_requerida=True`**. Referències: `femur` més les automàtiques de la PO-2. Els talls que no s'han pogut segmentar es llisten a `SegmentationResult.talls_sense_segmentacio` amb el motiu (`SENSE_COS`, `UNA_SOLA_CUIXA`, `SENSE_FEMUR`, `SENSE_ENVOLUPANT`, `CUIXA_SENSE_CONTRAST`). Errors: `VOLUM_INVALID`, `ESTACIO_NO_SUPORTADA` (només cuixa) i `SENSE_COMPARTIMENTS`.
+
+Tots els paràmetres de `DEFAULT_COMPARTMENT_PARAMS` són **PROPOSTA**.
+
+**Resultats al fantoma** (seed 7, 6 × 128 × 224):
+
+| Mètrica | Valor |
+|---|---|
+| Fracció de cada múscul dins el seu compartiment i costat (pitjor múscul) | 0,92 (també amb el vast lateral i l'adductor major al 90 % de greix) |
+| Greix subcutani de veritat dins els compartiments | 0 % |
+| Dice per compartiment (contra la unió dels músculs del compartiment) | 0,47–0,59 |
+| Dice del fèmur | 0,97–0,98 |
+
+El Dice és baix **perquè l'envolupant inclou el greix intermuscular**. Al fantoma aquest greix fa uns 8 mm entre els músculs i la fàscia, i no hi ha fàscia visible que el separi del múscul greixós. Per això la fracció de greix per compartiment queda per sobre de la d'un múscul i **no es pot comparar** amb la fracció per múscul.
+
+Proves de mutació:
+- sense l'envolupant convexa, 2 tests fallen;
+- amb un quantil alt en lloc del 25, 3 tests fallen (els músculs greixosos perden cobertura).
+
+### `segmentation_confidence` (`segmentation/confidence.py`)
+
+`segmentation_confidence(prob_maps, mask, plausibilitat) -> (confianca, dice_plecs)`, tal com fixa 9.2:
+
+- **Probabilitat mitjana** dins la màscara, sobre tots els plecs. El mirall D/E, amb l'etiqueta intercanviada, és un plec més.
+- **Dice entre plecs:** mitjana dels parells, binaritzats a 0,5 (PROPOSTA).
+- **Plausibilitat:** `plausibilitat_mascara` en calcula la connectivitat (fracció al component 3D més gran) i la ràtio D/E (volum menor / volum major), totes dues PROPOSTA. El volum relatiu a la longitud de l'os queda a `None`, perquè no hi ha cap rang de referència i no s'inventa.
+- **Combinació: el mínim** (PROPOSTA; cap font no en fixa els pesos). `requereix_revisio(c)` és `c is None or c < 0,7` (9.2).
+
+El pla B no produeix mapes de probabilitat, així que les seves màscares tenen `confianca=None`. La funció queda a punt per a la ruta A.
+
+### Pendents i bloquejos
+
+- **Identificadors:** `compartiment_*` no són a `model/labels.py`. `validate_fingerprint` (`is_known_muscle`) rebutjaria aquestes regions. Cal una PR al propietari de `model/` per afegir-los, o decidir que el pla B només alimenta la revisió i no el fingerprint.
+- **Cas real:** segmentar la cuixa T1 d'un cas real s'ha de fer dins l'entorn autoritzat (EQ-5 i JO-3), no aquí.
+- **Ruta A:** pendent de Q4. Cal passar la llista de comprovació de la PO-8 abans d'integrar MuscleMap o qualsevol model preentrenat.
