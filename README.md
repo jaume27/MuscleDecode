@@ -69,7 +69,9 @@ l'anàlisi continua igual: graus, empremta, troballes i informe. És la resposta
 
    Obriu l'aplicació amb `python -m muscledecode.ui.main --demo-compartiments --config ~/MuscleMap/muscledecode_local.yaml`.
    No poseu mai aquesta ruta a `config/default.yaml` ni a Git.
-4. Obriu l'estudi i premeu **Segmentar músculs (MuscleMap)**. A la CPU pot trigar uns minuts.
+4. Obriu l'estudi i premeu **Segmentar músculs (MuscleMap)**. El botó diu «MuscleMap treballant…» i la barra
+   d'estat mostra per quin tall va. Amb `dispositiu: auto` fa servir la GPU (CUDA o la del Mac) si n'hi ha.
+   A la CPU, una cuixa real pot trigar uns quants minuts.
 
 Els contorns surten com a `font: preentrenat` i amb revisió requerida, i les troballes, com a proposades.
 **Analitzar** torna a la ruta habitual. Si el model no hi és, el botó queda desactivat i en diu el motiu.

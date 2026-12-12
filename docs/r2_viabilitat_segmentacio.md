@@ -178,3 +178,31 @@ Feta amb el vistiplau de Joan, propietari d'`app/`, `ui/` i `config/`.
 - **Pendent:**
   - **Qualitat:** només es pot valorar amb imatges reals, dins l'entorn autoritzat.
   - **Mida mínima de màscara:** falta decidir si cal fixar-ne una abans de mesurar.
+
+### 7.3 Temps, memòria i progrés amb imatges grans
+
+En una imatge real, el botó semblava no fer res durant minuts, i el procés va arribar a uns 8 GB. **Causes:**
+- **Memòria:** es guardaven els logits de tot el volum: 114 canals en float32.
+- **Temps:** el solapament de 0,9 de MuscleMap obliga a passar la xarxa unes 25 vegades per cada tall de 448 × 448.
+- **Avís:** la interfície només ho indicava a la barra d'estat.
+
+**Canvis:**
+
+| Canvi | Efecte mesurat (sintètic, pesos reals de MuscleMap) |
+|---|---|
+| Inferència per blocs de `talls_per_bloc` talls amb `argmax` a cada bloc, i inversa del mapa d'etiquetes al veí més proper (com `Invertd(nearest_interp=True)`) | 16 talls de 256 × 384: 10,1 s i +0,7 GB, abans 15,8 s i +1,6 GB. 4 talls de 448 × 448 a 0,8 mm: +1,0 GB, abans +3,3 GB |
+| `dispositiu: auto` (CUDA o Apple MPS si n'hi ha; si no, CPU) | 4 talls de 448 × 448: MPS 10,5 s, CPU 32,1 s. Mateix mapa d'etiquetes, però aquí el model hi veu només fons: no és prova que MPS i CPU coincideixin a les vores |
+| `solapament` per defecte 0,5 (PROPOSTA, valor habitual de nnU-Net) en lloc de 0,9 | Unes 6 vegades menys passades per tall |
+| Progrés per talls: «segmentacio: MuscleMap, tall k de n» a la barra d'estat i de progrés; el botó diu «MuscleMap treballant…» | — |
+| `volum_min_mm3` (PROPOSTA 1000 mm³): les màscares més petites no compten com a múscul | El detall del pas diu quantes se n'han descartat |
+| Avís si es troben menys de 6 músculs (`MUSCULS_AVIS`, PROPOSTA): missatge clar i la pestanya «Anàlisi» al davant | — |
+
+**Diferència amb MuscleMap en invertir les etiquetes:**
+- MuscleMap inverteix els logits amb interpolació lineal i després fa l'argmax. Aquí s'inverteix directament el mapa d'etiquetes amb el veí més proper.
+- Si no cal remostrejar (espaiat d'1 mm), el resultat és **idèntic**.
+- Amb una xarxa falsa de quatre classes per bandes d'intensitat, que és un cas amb moltes vores:
+  - a 0,8 mm coincideix el 99,5 % dels vòxels (98,5 % del primer pla);
+  - a 0,6 mm, el 98,4 % (96,2 % del primer pla).
+- Les diferències són només a les vores.
+
+**Pendent per a l'EQ-10:** mesurar amb contorns experts l'efecte del solapament (0,5 contra 0,9) i de la inversa al veí més proper.

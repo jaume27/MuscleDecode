@@ -58,5 +58,7 @@ informe:
 musclemap:
   model: null                              # ruta al .pth (el .json al costat); null = desactivat
   sha256: null                             # SHA-256 autoritzat dels pesos (obligatori amb model)
-  dispositiu: cpu                          # PROPOSTA Q3: només CPU
-  solapament: 0.9                          # com mm_segment -s 90
+  dispositiu: auto                         # GPU (cuda/mps) si n'hi ha; si no, CPU (PROPOSTA Q3)
+  solapament: 0.5                          # PROPOSTA: com nnU-Net; MuscleMap fa servir 0.9 (~6x més lent)
+  talls_per_bloc: 8                        # talls per bloc d'inferència (memòria i progrés)
+  volum_min_mm3: 1000.0                    # PROPOSTA: una màscara < 1 cm³ no compta com a múscul
