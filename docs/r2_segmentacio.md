@@ -131,7 +131,7 @@ Cuixa T1, per tall i per cuixa, tot en memòria i sense dependències noves:
 3. **Envolupant muscular:** la cuixa sense el greix subcutani. El gruix del subcutani es mesura en 180 raigs des del fèmur (el tram brillant que comença a la pell) i se'n pren el **quantil 25 en una finestra circular de ≈ 120°**. A això s'hi afegeix l'envolupant convexa del teixit fosc (components ≥ 50 mm²). Un múscul greixós **no** s'esborra (9.2).
 4. **Sectors** al voltant del fèmur, amb l'angle mesurat des de l'eix anterior cap a medial: anterior [−105°, 90°), medial [90°, 160°) i posterior la resta. Les fronteres segueixen aproximadament els septes, que surten de la línia aspra.
 
-Sortida: 6 `MuscleMask` (`cuixa.compartiment_{anterior,medial,posterior}.{D,E}`) amb `font="compartiments"`, `confianca=None` i **sempre `revisio_requerida=True`**. Referències: `femur` més les automàtiques de la PO-2. Els talls que no s'han pogut segmentar es llisten a `SegmentationResult.talls_sense_segmentacio` amb el motiu (`SENSE_COS`, `UNA_SOLA_CUIXA`, `SENSE_FEMUR`, `SENSE_ENVOLUPANT`, `CUIXA_SENSE_CONTRAST`). Errors: `VOLUM_INVALID`, `ESTACIO_NO_SUPORTADA` (només cuixa) i `SENSE_COMPARTIMENTS`.
+Sortida: 6 `MuscleMask` (`cuixa.compartiment_{anterior,medial,posterior}.{D,E}`) amb `font="compartiments"`, `confianca=None` i **sempre `revisio_requerida=True`**. Referències: `femur` més les automàtiques de la PO-2. Els talls que no s'han pogut segmentar es llisten a `SegmentationResult.talls_sense_segmentacio` amb el motiu (`SENSE_COS`, `UNA_SOLA_CUIXA`, `SENSE_FEMUR`, `SENSE_ENVOLUPANT`, `CUIXA_SENSE_CONTRAST`). El detall per regió i costat és a `omissions` (PO-9). Errors: `VOLUM_INVALID`, `ESTACIO_NO_SUPORTADA` (només cuixa) i `SENSE_COMPARTIMENTS`.
 
 Tots els paràmetres de `DEFAULT_COMPARTMENT_PARAMS` són **PROPOSTA**.
 
@@ -184,3 +184,57 @@ nova = apply_contour_correction(mask, {3: p3, 4: p4})        # «polígon per ta
 - **Errors** (`ContourEditError.codi`): `POLIGON_INVALID` (menys de 3 vèrtexs, forma incorrecta o no finits), `POLIGON_FORA_DEL_TALL`, `POLIGON_BUIT` (vèrtexs alineats), `TALL_FORA_DE_RANG`, `MASCARA_INVALIDA` i `CORRECCIO_BUIDA`.
 - **Sense control de solapaments:** si el polígon trepitja un altre múscul, és decisió del metge.
 - **Proves:** casos de correcció i rebuig de polígons mal formats (`tests/unit/segmentation/test_edit_contour.py`).
+
+## PO-9 · Cobertura i referències per regió (`r2/po9-cobertura`, contracte C1)
+
+### Què lliura ara `SegmentationResult`
+
+| Camp | Contingut |
+|---|---|
+| `masks` | Una `MuscleMask` per regió, a la graella `geometry` |
+| `referencies` + `origen_referencies` | `cos`, `fons`, `greix_subcutani` i `femur` (pla B), a la **mateixa graella**, amb l'origen `automatica` o `context` |
+| `geometry` | Graella de les màscares i de les referències (nou) |
+| `interval` | `(primer, últim)` inclusiu en índexs del volum de treball complet, si el resultat ve d'un retall (nou) |
+| `omissions` | `{id_regio: {tall: motiu}}`: regions i talls **no avaluats**. Una regió avaluada amb àrea 0 és un zero mesurat i no hi surt (nou) |
+| `omissions_costat(lat)` | Talls on cap regió d'aquell costat no s'ha avaluat |
+| `talls_sense_segmentacio` | Es manté igual: resum per tall amb els codis que ja coneix la UI |
+
+### Motius per costat (pla B)
+
+| Codi | Quan |
+|---|---|
+| `SENSE_COS` | Al tall no hi ha cap cuixa |
+| `COSTAT_ABSENT` | Només es veu una cuixa i s'ha atribuït a l'altre costat |
+| `LATERALITAT_INCERTA` | Una sola cuixa (o les dues unides en un sol component) i no se'n pot atribuir el costat. No s'endevina |
+| `CUIXA_SENSE_CONTRAST` | La classe minoritària d'Otsu fa < 1 % de la cuixa (no hi ha greix i múscul) |
+| `SENSE_FEMUR` | No s'ha trobat la medul·la tancada amb cortical fosca |
+| `SENSE_ENVOLUPANT` | Massa pocs raigs vàlids per delimitar el greix subcutani |
+
+**Atribució d'una cuixa sola.** Es compara amb la posició de les cuixes als talls del mateix volum on se'n veuen dues (la mediana de cada costat). Es dona el costat si la cuixa és a menys d'un terç de la separació entre les dues referències i la seva àrea no supera 1,5 vegades la d'una cuixa. Si cap tall té dues cuixes, o la cuixa és més gran (possiblement les dues juntes), es declara `LATERALITAT_INCERTA`. Els dos llindars són PROPOSTA. El costat **no** es dedueix del signe de x: un pacient descentrat donaria un costat equivocat.
+
+### Retall i reinserció (`segmentation/interval.py`)
+
+```python
+crop = retalla_interval(vol, primer, ultim)            # vista de només lectura; l'afí es desplaça al llarg de z
+res  = CompartmentSegmenter().segment(crop, {})
+full = reinsereix_resultat(res, vol, primer)           # màscares, referències i omissions a la graella completa
+```
+
+- El vòxel `(i, j, k)` del retall i el `(i, j, k + primer)` del volum complet són el mateix punt RAS.
+- Fora de l'interval, les màscares i les referències són `False` (no calculat, que no vol dir absent).
+- Errors: `INTERVAL_INVALID`, i `GEOMETRIA_INCOMPATIBLE` si l'afí del resultat no correspon a l'origen indicat.
+
+### Proves (`tests/unit/segmentation/test_cobertura_po9.py`, 10 tests)
+
+- Sense la cuixa dreta als talls 1–2: la dreta té `COSTAT_ABSENT` i l'esquerra conserva els contorns (≤ 1 % de vòxels diferents).
+- Sense la dreta en 5 de 6 talls: es continua atribuint pel tall que té les dues cuixes.
+- Sense la dreta en tots els talls: `LATERALITAT_INCERTA`.
+- Cuixes unides per un pont: `LATERALITAT_INCERTA`.
+- Motius diferents per costat en un mateix tall.
+- Retall 2–4: l'afí, les màscares i les referències coincideixen amb la segmentació del volum sencer, i les omissions queden desplaçades.
+
+### Integració pendent (fitxers d'altres rols; no els he tocat)
+
+- **Joan · `app/usecases/segment_thighs.py`:** substituir el retall i la reinserció manuals per `retalla_interval` i `reinsereix_resultat`. Així `ThighPreview` conserva `referencies`, `geometry`, `interval` i `omissions` (avui les perd).
+- **Joan · `ui/presenters/review.py`:** afegir els textos de `COSTAT_ABSENT` («només es veu l'altra cuixa») i `LATERALITAT_INCERTA` («no es pot atribuir el costat»), i mostrar les omissions per costat.
+- **Jaume:** les referències arriben a la graella del volum complet amb `geometry` i `origen_referencies`, a punt per a `relative_intensity_t1_detallat` (JA-13).
