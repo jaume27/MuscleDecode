@@ -198,3 +198,22 @@ Capa `domain`: importa només la biblioteca estàndard, `jinja2`, `muscledecode.
 - **R1 (`app`, `ui`):** l'ordre és `findings_from_fingerprint` → `ReviewStateMachine` → (`can_close_report`) → `build_report` → `render_report`. Cal que `app` cridi `reopen_after_recompute` després d'una correcció i que guardi `Session.audit`.
 - **R3:** un test construeix l'informe del fantoma (16 regions). Al repo se salta; passa en una còpia temporal amb `tools/` de `r3/synthetic-phantom`.
 - **R2:** les incidències de `QCReport` surten a limitacions amb el seu camp `qc.incidencies[i]`.
+
+## Fase 5 · `r4/eval` (`tools/eval/`) i proves transversals
+
+`tools/eval` és fora de l'app: importa `numpy`, `scipy`, `muscledecode.model` i `muscledecode.domain`, mai Qt. Res s'escriu al disc. Les mètriques per múscul o per cas es queden en memòria i només s'exporten agregats (§12.3).
+
+| # | Decisió | Classe |
+|---|---|---|
+| E1 | `tools/__init__.py` és buit i idèntic (mateix blob) al de `r3/synthetic-phantom`. Les dues branques es poden fusionar sense conflicte, cosa que s'ha comprovat amb una còpia temporal amb `tools/synthetic`: 386 tests de R4 i 211 de R3 passen. | [PROPOSTA] |
+| E2 | **D19:** Dice amb les dues màscares buides = `nan` amb avís, no 1,0. HD95 amb alguna buida = `nan` amb avís. | [PROPOSTA] |
+| E3 | Les màscares segueixen els eixos (z, y, x) de `ImageVolume.data`. `spacing` va en l'ordre del projecte (dx, dy, dz) i s'inverteix per als eixos de l'array. Un test comprova que dz = 8 mm s'aplica a l'eix z. | [FONT conveni d'eixos de la Fase 1] |
+| E4 | HD95 = màxim dels dos percentils 95 de les distàncies dirigides entre superfícies, com a MONAI. Superfície = màscara menys l'erosió amb connectivitat 1. Es contrasta amb un càlcul de força bruta. | [PROPOSTA] |
+| E5 | **D19:** kappa de Cohen ponderada quadràtica per defecte (lineal opcional), contrastada amb `sklearn`. `nan` si només hi ha una categoria o si el desacord esperat és zero. Els pesos usen el valor del grau, i `categories` (p. ex. `range(6)`) valida el rang. | [PROPOSTA] |
+| E6 | `weighted_kappa` i `mae_ordinal` rebutgen graus absents: un no avaluable no és un 0. `grade_agreement` els separa i en dona el recompte. | [PROPOSTA] |
+| E7 | Rànquing: el rang de la classe correcta és pessimista amb empats. Si la classe s'ha abstingut o no és al catàleg, no té rang: compta com a error a top-k i com a 0 al MRR, i surt a `n_sense_rang`. També es calculen la cobertura i l'abstenció. | [PROPOSTA] |
+| E8 | `conformal_metrics`: cobertura empírica, mida mitjana i cobertura per classe. Els casos amb el mòdul inactiu es compten a part. | [FONT §12.2] |
+| E9 | `report_metrics(report, referencia, fp=None)`. La referència és una llista de `{id_regio, clau}`. Calcula omissions, errors de lateralitat (omissió que surt al costat contrari), afirmacions no sustentades (fora de la referència o amb camp inexistent) i traçabilitat. El format de la referència és una proposta. | [PROPOSTA] / [PENDENT] |
+| E10 | `summarize_by_patient`: primer la mitjana dins de cada pacient i després entre pacients. Els `nan` es compten a part. Amb un sol pacient, avís explícit. `min_pacients` és obligatori i **sense valor per defecte**: per sota, les estadístiques es suprimeixen. | [FONT §12.3] / [PENDENT] |
+| E11 | **D18:** el test transversal de no escriptura de R4 és a `tests/unit/r4_security/test_no_disk_writes_r4.py`. S'executa en un subprocés `python -B -I` amb el hook instal·lat abans de cap import, cobreix tot R4 i comprova que l'arbre del repo no canvia. Un test de control comprova que el hook detecta les escriptures. El de tota l'app és de R1. | [PROPOSTA] |
+| E12 | `test_layer_imports_r4.py` resol també els imports relatius i comprova les regles de capes de tots els paquets de R4. | [FONT §7.1] |
