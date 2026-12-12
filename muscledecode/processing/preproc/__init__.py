@@ -2,11 +2,13 @@
 (secció 9.2 del document mestre)."""
 
 from .bias import body_mask
+from .landmarks import Landmarks
 from .registration import mask_to_geometry, resample_nearest
 from .stations import FusedVolume, StationFusionError, fuse_stations
 
 __all__ = [
     "FusedVolume",
+    "Landmarks",
     "StationFusionError",
     "body_mask",
     "fuse_stations",

@@ -1,7 +1,5 @@
 """Ajudes per als tests de R2 a partir del fantoma de R3 (`tools/synthetic`).
 
-- Tipus: a través de `tools/synthetic/tipus.py`, que agafa `muscledecode.model.types` quan R4 els
-  publiqui (i falla si hi falta algun nom) o, mentrestant, la còpia provisional de R3.
 - Estacions: es generen tallant **un sol fantoma llarg** en blocs. Totes les estacions mostregen la
   mateixa anatomia (`veritat["senyal_ideal"]`), i cada bloc rep el seu guany, biaix, moviment i soroll
   Rician independents. Així la veritat del volum fusionat és coneguda vòxel a vòxel.
@@ -20,7 +18,7 @@ import numpy as np
 
 from tools.synthetic import make_phantom
 
-from tools.synthetic.tipus import SequenceClass  # punt únic dels tipus (guia P1/C1)
+from muscledecode.model.types import SequenceClass  # sense còpia provisional (P1, C1)
 
 SZ = 8.4
 ESCALA = 1000.0
