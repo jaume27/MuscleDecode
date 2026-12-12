@@ -119,3 +119,15 @@ def test_min_pacients_obligatori():
         summarize_by_patient({"P1": [1.0]})  # type: ignore[call-arg]
     with pytest.raises(ValueError):
         summarize_by_patient({"P1": [1.0]}, min_pacients=0)
+
+
+def test_s_de_numpy_s_accepta():
+    """DiseaseScore admet S de numpy; les mètriques també."""
+    import numpy as np
+    from muscledecode.model.types import DiseaseScore
+    from tools.eval.ranking import rank_of
+    ds = [DiseaseScore("h", np.float32(80.0), 1.0, [], [], [], False), DiseaseScore("g", np.float64(90.0), 1.0, [], [], [], False)]
+    assert rank_of(ds, "h") == 2 and rank_of({"h": np.int64(5)}, "h") == 1
+    with pytest.raises(ValueError):
+        rank_of({"h": np.bool_(True)}, "h")
+

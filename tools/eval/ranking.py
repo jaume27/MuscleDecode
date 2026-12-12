@@ -17,6 +17,7 @@ Convencions [PROPOSTA]:
 from __future__ import annotations
 
 import math
+from numbers import Real
 from typing import Any, Iterable, Mapping, Optional, Sequence, Union
 
 import numpy as np
@@ -40,8 +41,10 @@ def _as_map(scores: Scores) -> dict[str, Optional[float]]:
                 raise ValueError(f"hipòtesi repetida: {d.hipotesi!r}")
             out[d.hipotesi] = None if d.abstencio else d.S
     for h, s in out.items():
-        if s is not None and (isinstance(s, bool) or not isinstance(s, (int, float)) or not math.isfinite(s)):
+        # Real de Python o de numpy (DiseaseScore admet tots dos), però mai booleà.
+        if s is not None and (isinstance(s, (bool, np.bool_)) or not isinstance(s, Real) or not math.isfinite(s)):
             raise ValueError(f"S no vàlid per a {h!r}: {s!r}")
+        out[h] = None if s is None else float(s)
     return out
 
 
