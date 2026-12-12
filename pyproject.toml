@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "muscledecode"
+version = "0.1.0"
+description = "Prototip clinician-in-the-loop per descriure l'afectació muscular en RM neuromuscular pediàtrica (Vall d'Hebron · UPC)."
+readme = "README.md"
+requires-python = ">=3.11"
+# Les dependències amb versions mínimes són a requirements.txt (font única per a la instal·lació).
+dynamic = ["dependencies"]
+
+[tool.setuptools.dynamic]
+dependencies = { file = ["requirements.txt"] }
+
+[tool.setuptools.packages.find]
+include = ["muscledecode*"]
+
+[tool.setuptools.package-data]
+"*" = ["*.json", "*.yaml", "*.yml", "*.j2", "*.html", "*.css"]
+
+[tool.pytest.ini_options]
+# Fa que `python -m pytest` trobi `muscledecode` i `tools` des de qualsevol carpeta (A1).
+pythonpath = ["."]
+testpaths = ["tests"]

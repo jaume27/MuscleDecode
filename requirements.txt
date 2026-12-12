@@ -1,0 +1,25 @@
+# Dependències de MuscleDecode (JR-1 · A2). Instal·lació: pip install -r requirements.txt
+# Mínims [PROPOSTA]: els que el codi necessita (API usades) o els provats a Windows (Python 3.12).
+# Sense matplotlib (cap mòdul l'importa).
+
+# Càlcul (processing, model, domain)
+numpy>=1.26
+scipy>=1.11
+scikit-image>=0.22        # R2 (QC, registre, màscares) i Otsu de R3
+
+# Lectura DICOM (R1, io)
+pydicom>=3.0              # el codi fa servir pydicom.pixels (només a partir de 3.0)
+pylibjpeg>=2.0
+pylibjpeg-libjpeg>=2.1    # JPEG Lossless
+
+# Interfície (R1, ui)
+PySide6>=6.5
+pyqtgraph>=0.13
+
+# Fingerprint, coneixement i informe (R4)
+jsonschema>=4.18          # validate.py; resol $ref locals amb `referencing`
+PyYAML>=6.0
+Jinja2>=3.1
+
+# Proves
+pytest>=7.4
