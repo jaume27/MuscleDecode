@@ -61,7 +61,7 @@ Abans d'escriure la segmentació automàtica de la cuixa (PO-5) cal saber quines
 
 ## 6. PO-14 · Via per múscul individual (`r2/po14-via-muscular`)
 
-**Estat:** Q3 i Q4 continuen obertes i no hi ha cap pes aprovat, de manera que **no s'ha integrat cap model**. La via muscular de la primera versió continua sent la **importació experta** (`ExpertImportSegmenter`, ruta A amb contorns), i la ruta C (graus) per a la resta.
+**Estat inicial:** Q3 i Q4 obertes i cap pes aprovat (vegeu la secció 7 per a la resposta de treball i MuscleMap). La via muscular de la primera versió continua sent la **importació experta** (`ExpertImportSegmenter`, ruta A amb contorns), i la ruta C (graus) per a la resta.
 
 Preparat perquè integrar un model autoritzat sigui injectar-hi la inferència:
 
@@ -86,3 +86,54 @@ Preparat perquè integrar un model autoritzat sigui injectar-hi la inferència:
 2. Executar-la sota les proves de `tests/security`, sense xarxa ni escriptures.
 3. Mesurar memòria i temps amb una sèrie sintètica de mida real.
 4. Comparar amb contorns experts autoritzats dins l'entorn amb `compara_mascares`.
+
+## 7. Resposta de treball a Q3 i Q4 i integració de MuscleMap (`r2/po14-musclemap`)
+
+Els mentors encara no han respost Q3 i Q4. Per poder avançar, l'equip pren aquestes respostes **de treball** (PROPOSTA). Si la resposta oficial és una altra, es revisen.
+
+| Pregunta | Resposta de treball | Per què |
+|---|---|---|
+| **Q3** · Python i paquets a l'hospital | Windows, **Python 3.12**, **només CPU** (sense GPU), ≥ 16 GB de RAM. Les dependències de `requirements.txt` hi són. `torch` (versió CPU) i `monai` s'instal·len **sense connexió** a partir de paquets aprovats, com a dependències **opcionals** | És la plataforma on ja provem l'aplicació (A2). Suposar que no hi ha GPU és el cas més restrictiu: si n'hi ha, només va més de pressa |
+| **Q4** · ANTsPy sense connexió | **No cal.** La N4 pròpia (PO-4) ja cobreix el biaix, i el registre rígid (P9) es pot fer amb scikit-image o scipy | Evita una dependència pesada i amb binaris propis |
+| **Q4** · Pesos preentrenats | **MuscleMap**, model de cos sencer (versió 1.4 a Zenodo, codi MuscleMap 2.0). Llicència **MIT**. Els informàtics instal·len els pesos a l'ordinador de l'hospital per un canal autoritzat i n'anoten el SHA-256. **No es descarreguen mai en execució** | Etiqueta un a un els **13 músculs de cuixa** de `labels.py` i 10 dels 12 de cama, per costat, a més del fèmur, la tíbia, el peroné i la ròtula. Accepta T1. Llicència permissiva |
+
+**Per què no TotalSegmentator:**
+- Per a les tasques de RM no hem pogut confirmar que etiqueti els músculs individuals de la cuixa.
+- Algunes tasques necessiten llicència.
+- Depèn de nnU-Net, que treballa amb fitxers.
+
+**Integració** (`muscledecode/processing/segmentation/musclemap.py`):
+- `crea_segmentador_musclemap(model_pth, estacions=("cuixa",), hash_esperat=...)` llegeix `<model>.pth` i `<model>.json` locals. Si falten, `MODEL_NO_DISPONIBLE`.
+- Calcula el SHA-256 dels pesos. Si no coincideix amb l'esperat, `HASH_PESOS`.
+- Valida el JSON (`CONFIG_MODEL`) i en contrasta les etiquetes amb la taula documentada de MuscleMap.
+- Retorna un `LabelMapSegmenter`.
+- **En memòria:** no fa servir `mm_segment`, que llegeix i escriu NIfTI al disc. Reprodueix la mateixa cadena amb transformacions MONAI sobre un `MetaTensor`:
+  1. orientació RAS;
+  2. remostreig a `pix_dim` (bilineal);
+  3. normalització d'intensitat (`NormalizeIntensity` amb `nonzero`);
+  4. retall al primer pla amb marge de 20;
+  5. farciment fins a 256×256;
+  6. `UNet` amb inferència tall a tall (`SliceInferer` gaussià, solapament 0,9);
+  7. inversa sobre els logits, argmax i correspondència de cada classe amb el seu valor d'etiqueta;
+  8. component connex més gran per etiqueta.
+- Les estructures del model fora de les estacions demanades (tronc, pelvis…) passen a fons, i la traça en diu quantes.
+- El **fèmur** del model torna com a referència (`origen_referencies["femur"] = "model"`). El pla B el pot fer servir com a referència externa (PO-10).
+- **Lateralitat:** valors acabats en 1 = esquerra, en 2 = dreta. Es comprova contra l'afí (`LATERALITAT_INCONSISTENT`).
+
+**Proves** (`tests/unit/segmentation/test_musclemap_po14.py`, 13 tests, 12 si no hi ha torch/monai):
+- taules d'etiquetes de cuixa i de cama;
+- etiquetes canviades rebutjades;
+- JSON invàlid;
+- fitxers absents, hash erroni i dependència absent;
+- mapa d'etiquetes amb els valors de MuscleMap construït a partir del fantoma: màscares idèntiques, fèmur, estructures ignorades i costats girats detectats;
+- de punta a punta amb una UNet petita aleatòria. **S'omet si `torch` o `monai` no hi són.** Encara no s'ha executat.
+
+**Pendent:**
+1. **Jordi:** fitxer de dependències opcionals amb `torch` (CPU) i `monai` (≥ 1.4, compatible amb NumPy 2). Sense instal·lar el paquet `scripts` de MuscleMap, que fixa numpy 1.24 i porta la interfície gràfica.
+2. **Joan:** clau de configuració amb la ruta del `.pth` i el SHA-256 autoritzat, i opció a la UI per triar MuscleMap quan hi sigui (`SegmentThighs`).
+3. **Dins l'entorn autoritzat:**
+   - instal·lar els pesos, anotar-ne el hash;
+   - mesurar memòria i temps a la CPU amb un volum de mida real;
+   - comparar amb contorns experts (`compara_mascares`);
+   - registrar-ho a l'EQ-10.
+4. **Ruta C:** es manté. MuscleMap no està entrenat en pacients pediàtrics ni en músculs molt infiltrats, i cada màscara porta `revisio_requerida=True`.

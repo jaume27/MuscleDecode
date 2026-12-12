@@ -1,10 +1,8 @@
-"""Adaptador per a un model preentrenat que corre en local (ruta A, PO-14). Cap model integrat.
+"""Adaptador per a un model preentrenat que corre en local (ruta A, PO-14).
 
-**Estat:** Q3 i Q4 sense resposta, i no hi ha cap pes aprovat. Aquest mòdul **no** descarrega ni
-porta cap model. Fixa el contracte perquè, quan n'hi hagi un d'autoritzat, integrar-lo sigui
-injectar-hi una funció d'inferència local:
-
-``LabelMapSegmenter(inferencia, taula_etiquetes, metadades).segment(vol, context)``
+``LabelMapSegmenter(inferencia, taula_etiquetes, metadades).segment(vol, context)`` és el contracte comú.
+El primer model concret és MuscleMap (`musclemap.py`), triat com a resposta de treball a Q3/Q4
+(`docs/r2_viabilitat_segmentacio.md`, secció 7).
 
 - ``inferencia(data_zyx, geometry) -> mapa d'etiquetes enter`` a la mateixa graella. S'executa en
   memòria. Qui l'aporti n'ha de garantir l'execució sense xarxa i sense escriptures (proves de
@@ -12,6 +10,11 @@ injectar-hi una funció d'inferència local:
 - ``taula_etiquetes``: ``{etiqueta_model: "cuixa.recte_femoral.D", ...}``. Cada destí ha de ser un
   múscul de `model/labels.py`. **Es rebutgen els identificadors de compartiment** (``compartiment_*``):
   els músculs individuals no es dedueixen dels sectors del pla B.
+- ``taula_referencies`` (opcional): ``{etiqueta_model: "femur", ...}``. Estructures no musculars del model
+  que es tornen com a referència (``origen_referencies[nom] = "model"``).
+- ``etiquetes_ignorades`` (opcional): estructures del model fora de les estacions demanades (un model de
+  cos sencer també segmenta el tronc). Es posen a fons i se'n deixa constància a la traça. Qualsevol
+  altra etiqueta és ``SORTIDA_MODEL``.
 - ``metadades``: ``nom``, ``versio``, ``llicencia`` i ``hash_pesos`` són obligatoris (PO-14: «documentar
   llicència, versió, hash»). Es copien a ``SegmentationResult.traca``.
 - **Lateralitat:** el costat de la taula ha de concordar amb l'afí. Per a cada parell D/E, la màscara D
@@ -24,7 +27,7 @@ injectar-hi una funció d'inferència local:
 
 from __future__ import annotations
 
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Iterable, Mapping, Optional
 
 import numpy as np
 
@@ -40,7 +43,8 @@ METADADES_OBLIGATORIES = ("nom", "versio", "llicencia", "hash_pesos")
 
 class LabelMapSegmenter:
     def __init__(self, inferencia: Callable[[np.ndarray, Any], np.ndarray], taula_etiquetes: Mapping[int, str],
-                 metadades: Mapping[str, str]):
+                 metadades: Mapping[str, str], *, taula_referencies: Optional[Mapping[int, str]] = None,
+                 etiquetes_ignorades: Iterable[int] = ()):
         falten = [k for k in METADADES_OBLIGATORIES if not str(metadades.get(k, "")).strip()]
         if falten:
             raise SegmentationError("METADADES_MODEL", f"falten {falten}")
@@ -56,6 +60,11 @@ class LabelMapSegmenter:
                 raise SegmentationError("TAULA_ETIQUETES", str(exc)) from exc
         if len({m.id_regio for m in self.ids.values()}) != len(self.ids):
             raise SegmentationError("TAULA_ETIQUETES", "dues etiquetes van a la mateixa regió")
+        self.referencies = {int(k): str(v) for k, v in (taula_referencies or {}).items()}
+        self.ignorades = frozenset(int(e) for e in etiquetes_ignorades)
+        solapades = (set(self.ids) & set(self.referencies)) | ((set(self.ids) | set(self.referencies)) & self.ignorades)
+        if solapades:
+            raise SegmentationError("TAULA_ETIQUETES", f"etiquetes a més d'una taula: {sorted(solapades)}")
         self.inferencia = inferencia
         self.metadades = dict(metadades)
 
@@ -66,7 +75,8 @@ class LabelMapSegmenter:
         lab = np.asarray(self.inferencia(data, vol.geometry))
         if lab.shape != data.shape or not np.issubdtype(lab.dtype, np.integer):
             raise SegmentationError("SORTIDA_MODEL", f"cal un mapa d'etiquetes enter {data.shape}, no {lab.shape} {lab.dtype}")
-        desconegudes = sorted(set(np.unique(lab).tolist()) - set(self.ids) - {0})
+        presents = set(np.unique(lab).tolist())
+        desconegudes = sorted(presents - set(self.ids) - set(self.referencies) - self.ignorades - {0})
         if desconegudes:
             raise SegmentationError("SORTIDA_MODEL", f"etiquetes sense correspondència: {desconegudes}")
         a = np.asarray(vol.geometry.affine_ras, float)
@@ -91,7 +101,16 @@ class LabelMapSegmenter:
                 raise SegmentationError("LATERALITAT_INCONSISTENT",
                                         f"{rid} no és a la dreta del pacient respecte de {altra.muscle.id_regio}")
         refs = referencies_automatiques(vol, masks, context.get("params_referencies"))
-        traca = "preentrenat(" + ", ".join(f"{k}={self.metadades[k]}" for k in METADADES_OBLIGATORIES) + ")"
+        origen = {k: "automatica" for k in refs}
+        for nom in sorted(set(self.referencies.values())):  # p. ex. el fèmur segmentat pel model
+            m = np.isin(lab, [e for e, n in self.referencies.items() if n == nom])
+            m.flags.writeable = False
+            refs[nom] = m
+            origen[nom] = "model"
+        traca = ["preentrenat(" + ", ".join(f"{k}={self.metadades[k]}" for k in METADADES_OBLIGATORIES) + ")"]
+        ign = sorted(presents & self.ignorades)
+        if ign:
+            traca.append(f"etiquetes_ignorades={len(ign)} (estructures fora de les estacions demanades)")
         return SegmentationResult(masks=masks, referencies=refs, landmarks=Landmarks(),
-                                  origen_referencies={k: "automatica" for k in refs},
-                                  omissions={rid: {} for rid in masks}, geometry=vol.geometry, traca=(traca,))
+                                  origen_referencies=origen,
+                                  omissions={rid: {} for rid in masks}, geometry=vol.geometry, traca=tuple(traca))
