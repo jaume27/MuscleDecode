@@ -1,0 +1,10 @@
+INFORMACIÓ/casos/
+*.dcm
+*.nii
+*.nii.gz
+*.pth
+*.ckpt
+*.pt
+outputs/
+__pycache__/
+.pytest_cache/
