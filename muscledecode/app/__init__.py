@@ -13,6 +13,7 @@ from muscledecode.app.session import AuditEntry, Session, valida_usuari
 from muscledecode.app.usecases import (
     AnalyzeExpertAnnotations, ApplyDecision, BuildReport, BuiltReport, CloseStudy, ComparePatterns,
     OpenStudy, PatternsError, ReportBlockedError, ReviewError, RunAnalysis, pending_findings,
+    ExportNotAllowedError, SaveFinalReport,
 )
 
 __all__ = [
@@ -20,5 +21,5 @@ __all__ = [
     "ApplyDecision", "BuildReport", "BuiltReport", "ComparePatterns", "PatternsError",
     "ReportBlockedError", "ReviewError", "pending_findings",
     "EventBus", "FindingUpdated", "OpenStudy", "ReportReady", "RunAnalysis", "Session",
-    "StudyClosed", "StudyOpened", "load_config", "valida_usuari",
+    "StudyClosed", "StudyOpened", "load_config", "valida_usuari", "ExportNotAllowedError", "SaveFinalReport",
 ]

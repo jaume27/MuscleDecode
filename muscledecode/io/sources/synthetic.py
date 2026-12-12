@@ -76,3 +76,46 @@ def read_synthetic(ref: SyntheticStudyRef) -> StudyReadResult:
     # expertes: la segmentació les porta a la graella del volum (PO-2) i les fa servir Ĩ (H1).
     return StudyReadResult(study=study, volumes=volumes, anotacions=dict(masks),
                            referencies=dict(truth["referencies"]), geometria_referencies=img.geometry)
+
+
+# --- Estudis DICOM sintètics (pràctica de la interfície) -------------------------------------------
+# `tools/r1_estudis_demo.py` escriu el fantoma com a DICOM i posa aquesta marca a SeriesDescription.
+# En llegir-los, la veritat del fantoma (contorns i referències) es torna a generar amb la mateixa
+# llavor: així la cadena real (segmentació importada → QC → mesures → informe) funciona amb una
+# carpeta DICOM. Una carpeta DICOM real no porta mai la marca i no rep cap contorn.
+import re as _re
+
+MARCA_DICOM = "MD-SINTETIC"
+_MARCA_RE = _re.compile(r"\[MD-SINTETIC seed=(\d+) nz=(\d+)\]")
+
+
+def marca_dicom(seed: int, nz: int) -> str:
+    return f"[{MARCA_DICOM} seed={int(seed)} nz={int(nz)}]"
+
+
+def synthetic_marker(res: StudyReadResult):
+    """(seed, nz) si **totes** les sèries porten la mateixa marca de fantoma; si no, None."""
+    trobades = {m.groups() for s in res.study.series for m in [_MARCA_RE.search(s.descripcio or "")] if m}
+    sense = [s for s in res.study.series if not _MARCA_RE.search(s.descripcio or "")]
+    if len(trobades) != 1 or sense:
+        return None
+    seed, nz = trobades.pop()
+    return int(seed), int(nz)
+
+
+def phantom_for_dicom(seed: int, nz: int):
+    """El mateix fantoma que escriu `tools/r1_estudis_demo.py` (paràmetres idèntics)."""
+    from .phantom import default_thigh_muscles, make_phantom
+
+    return make_phantom(seed=seed, shape=(nz, 128, 224), sigma_soroll=0.02,
+                        muscles=default_thigh_muscles(talls=(1, nz - 1)))
+
+
+def attach_synthetic_truth(res: StudyReadResult) -> StudyReadResult:
+    """Si l'estudi DICOM és un fantoma marcat, hi afegeix els contorns i les referències de veritat."""
+    marca = synthetic_marker(res)
+    if marca is None or res.anotacions:
+        return res
+    img, masks, truth = phantom_for_dicom(*marca)
+    return dataclasses.replace(res, anotacions=dict(masks), referencies=dict(truth["referencies"]),
+                               geometria_referencies=img.geometry)

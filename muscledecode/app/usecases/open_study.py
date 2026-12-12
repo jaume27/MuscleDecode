@@ -7,6 +7,7 @@ from muscledecode.app.events import EventBus, StudyOpened
 from muscledecode.app.session import AuditEntry, Session
 from muscledecode.app.usecases.close_study import CloseStudy
 from muscledecode.io import StudyReadResult, StudyRef, SyntheticStudyRef, open_any
+from muscledecode.io.sources.synthetic import attach_synthetic_truth, synthetic_marker
 
 
 class OpenStudy:
@@ -21,9 +22,12 @@ class OpenStudy:
         """
         CloseStudy(self.session, self.bus).execute()
         res = self.reader(ref)
+        marcat = synthetic_marker(res) is not None        # DICOM sintètic de `tools/r1_estudis_demo.py`
+        if marcat:
+            res = attach_synthetic_truth(res)
         s = self.session
         s.study = res.study
-        s.sintetic = isinstance(ref, SyntheticStudyRef)
+        s.sintetic = isinstance(ref, SyntheticStudyRef) or marcat
         s.volumes.update(res.volumes)
         s.masks.update(res.anotacions)
         s.anotacions.update(res.anotacions)

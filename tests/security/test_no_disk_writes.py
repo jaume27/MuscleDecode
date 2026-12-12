@@ -266,3 +266,42 @@ def test_only_the_authorized_report_folder_is_writable(synthetic_study, home, tm
     ko = run_guarded(f"open({str(tmp_path / 'fora.txt')!r}, 'w')", study=synthetic_study, home=home,
                      allowed_dir=informes)
     assert ko.returncode != 0 and "MUSCLEDECODE_ESCRIPTURA_PROHIBIDA" in ko.stderr
+
+
+# --- JO-4: desar l'informe final és l'única escriptura, i només on ha triat el metge -----------
+SAVE_PIPELINE = """
+import time
+from muscledecode.app import ApplyDecision, BuildReport, SaveFinalReport
+from muscledecode.model.types import ReviewDecision
+from muscledecode.ui.report_pdf import pdf_for_session
+pg.setConfigOptions(imageAxisOrder="row-major")
+app = QApplication([])
+s, b = Session(), EventBus()
+s.usuari = "jtv"
+OpenStudy(s, b).execute(synthetic_ref())
+RunAnalysis(s, b, CONFIG).execute()
+ap = ApplyDecision(s, b)
+for fid in list(s.findings):
+    ap.execute(ReviewDecision(fid, "acceptar"))
+html = BuildReport(s, b).execute(("html",)).rendered["html"].decode()
+pdf, _ = pdf_for_session(s, html)                    # PDF fet en memòria (QBuffer)
+SaveFinalReport(s, b, CONFIG).execute(pdf, DESTI)
+CloseStudy(s, b).execute()
+print("OK desat")
+"""
+
+
+def test_final_report_pdf_is_written_only_where_the_doctor_chose(synthetic_study, home, tmp_path):
+    pytest.importorskip("PySide6.QtWidgets")
+    informes = tmp_path / "informes"
+    informes.mkdir()
+    desti = informes / "informe_sintetic_00.pdf"
+    ok = run_guarded(f"DESTI = {str(desti)!r}\n" + SAVE_PIPELINE, study=synthetic_study, home=home,
+                     allowed_dir=informes, pre_imports=UI_IMPORTS, extra_env={"QT_QPA_PLATFORM": "offscreen"})
+    assert ok.returncode == 0 and ok.stdout.strip().endswith("OK desat"), ok.stderr[-3000:]
+    assert desti.read_bytes().startswith(b"%PDF-") and [p.name for p in informes.iterdir()] == [desti.name]
+    assert [p for p in home.rglob("*") if p.is_file()] == []
+    fora = tmp_path / "fora.pdf"                     # el mateix flux cap a una carpeta no autoritzada
+    ko = run_guarded(f"DESTI = {str(fora)!r}\n" + SAVE_PIPELINE, study=synthetic_study, home=home,
+                     allowed_dir=informes, pre_imports=UI_IMPORTS, extra_env={"QT_QPA_PLATFORM": "offscreen"})
+    assert ko.returncode != 0 and "MUSCLEDECODE_ESCRIPTURA_PROHIBIDA" in ko.stderr and not fora.exists()

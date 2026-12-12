@@ -126,10 +126,11 @@ def test_closing_the_window_empties_the_session(qapp):
     assert not w.session.is_open
 
 
-def test_main_requires_a_source():
-    from muscledecode.ui.main import main
-    with pytest.raises(SystemExit):
-        main([])
+def test_main_opens_without_arguments_or_with_a_patient_folder(tmp_path):
+    from muscledecode.ui.main import build_parser
+    assert build_parser().parse_args([]).carpeta is None            # pantalla d'inici
+    args = build_parser().parse_args([str(tmp_path), "--usuari", "jtv"])
+    assert args.carpeta == tmp_path and args.usuari == "jtv"
 
 
 def test_expert_grades_fill_the_fingerprint_tab(qapp, win, tmp_path):
@@ -169,3 +170,54 @@ def test_main_rejects_a_doctor_id_with_spaces():
     with pytest.raises(SystemExit):
         from muscledecode.ui.main import main
         main(["--demo", "--usuari", "Joan Tejero"])
+
+
+def test_starviewer_layout_thumbnails_multiview_and_findings(qapp, win, tmp_path):
+    """Visor tipus Starviewer dins de la finestra: miniatures, 1×2 sincronitzat i panell de troballes."""
+    p, rv = win.presenter, win.review
+    win.study_list._open()
+    _wait(qapp, p)
+    assert rv.series.keys() == [rv.volume_combo.itemText(i) for i in range(rv.volume_combo.count())]
+    first, second = rv.series.keys()[:2]
+    assert rv.viewer.title == first and rv.viewer.corner_text("sup_esq").startswith("sintetic_00\n")
+
+    rv.series.itemClicked.emit(rv.series.item(1))           # miniatura → vista activa
+    assert rv.viewer.title == second and rv.volume_combo.currentText() == second
+
+    rv.toolbar.layout_combo.setCurrentText("1×2")           # la vista nova s'omple sola
+    a, b = rv.grid.visible_viewers()
+    assert a.has_volume and b.has_volume and a.title != b.title
+    a.set_slice(0)
+    a.set_slice(a.shape[0] - 1)
+    assert b.current_slice > 0                               # sincronitzats per posició
+    rv.grid.set_active(1)
+    assert rv.volume_combo.currentText() == b.title          # el selector segueix la vista activa
+    assert b.title in win.viewer_status.text()               # barra d'estat: tall, W/L i zoom
+
+    csv = tmp_path / "graus.csv"
+    csv.write_text("id_regio,escala,valor,tall_index,x_mm,y_mm,z_mm\n"
+                   "cuixa.semitendinos.D,mercuri_intern_0_5,4,3,-62.1,-8.4,-318\n", encoding="utf-8")
+    p.load_expert_grades(csv)
+    _wait(qapp, p)
+    assert rv.findings.list.count() == len(win.session.findings) > 0
+    item = next(rv.findings.list.item(i) for i in range(rv.findings.list.count())
+                if "semitendinos" in rv.findings.list.item(i).text())
+    rv.findings.list.itemClicked.emit(item)
+    assert rv.viewer.current_slice == min(3, rv.viewer.shape[0] - 1)
+    p.close_study()
+    assert rv.series.count() == 0 and rv.findings.list.count() == 0 and not b.has_volume
+
+
+def test_slice_shortcuts_move_the_active_view(qapp, win):
+    win.study_list._open()
+    _wait(qapp, win.presenter)
+    rv = win.review
+    keys = {sc.key().toString(): sc for sc in rv._shortcuts}
+    assert set(keys) == {"Up", "Down", "PgUp", "PgDown", "Home", "End"}
+    k = rv.viewer.current_slice
+    keys["Up"].activated.emit()
+    assert rv.viewer.current_slice == k + 1
+    keys["Home"].activated.emit()
+    assert rv.viewer.current_slice == 0
+    keys["End"].activated.emit()
+    assert rv.viewer.current_slice == rv.viewer.shape[0] - 1

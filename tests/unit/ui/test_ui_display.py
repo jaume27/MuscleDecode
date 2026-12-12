@@ -112,3 +112,61 @@ def test_fingerprint_rows_follow_the_anatomical_order_and_handle_no_fingerprint(
     fp = {"regions": [_reg("cama.soli.D", grau=1), _reg("cuixa.sartori.D", grau=2)]}
     assert [(r.estacio, r.muscul) for r in fingerprint_rows(fp)] == [("cuixa", "sartori"), ("cama", "soli")]
     assert fingerprint_rows(None) == [] and fingerprint_rows({"regions": []}) == []
+
+
+# --- Visor tipus Starviewer ------------------------------------------------------------------------
+from muscledecode.ui.widgets.display import (  # noqa: E402
+    WL_PRESETS,
+    corner_texts,
+    distance_mm,
+    drag_window_level,
+    from_window_level,
+    levels_from_preset,
+    sync_position,
+    sync_slice,
+    thumbnail,
+    to_window_level,
+)
+
+
+def test_window_level_round_trip_and_drag_direction():
+    assert to_window_level(100, 300) == (200.0, 200.0)
+    assert from_window_level(*to_window_level(100, 300)) == (100.0, 300.0)
+    w, l = drag_window_level(200, 200, dx=10, dy=-10, rang=1000)   # dreta = més contrast, amunt = més brillant
+    assert (w, l) == (250.0, 250.0)
+    assert drag_window_level(1, 200, dx=-1000, dy=0, rang=1000)[0] > 0    # l'amplada mai és ≤ 0
+
+
+def test_presets_are_percentiles_and_auto_matches_the_initial_window():
+    v = np.arange(1001, dtype=float)
+    assert levels_from_preset(v, "Rang complet (0–100 %)") == (0.0, 1000.0)
+    assert levels_from_preset(v, "Automàtic (1–99,5 %)") == auto_levels(v)
+    assert levels_from_preset(np.full(5, np.nan), list(WL_PRESETS)[0]) == (0.0, 1.0)
+
+
+def test_distance_and_corner_texts_show_only_the_pseudonym():
+    assert distance_mm((0, 0), (30, 40)) == 50.0
+    t = corner_texts("sintetic_00", "fusio_T1", 4, 14, 200.0, 150.0, (1.5, 1.5), 2.0)
+    assert t["sup_esq"] == "sintetic_00\nfusio_T1" and t["sup_dreta"] == "Tall 5/14"
+    assert t["inf_esq"] == "W 200  L 150" and t["inf_dreta"] == "Zoom 2,0×\npíxel 1,50×1,50 mm"
+    assert "fora del volum" in corner_texts("s", "x", 0, 8, 1.0, 1.0, fora_de_rang=True)["sup_dreta"]
+
+
+def test_sync_uses_physical_position_not_slice_number():
+    a = np.diag([1.0, 1.0, 5.0, 1.0])                      # talls de 5 mm
+    b = np.diag([1.0, 1.0, 10.0, 1.0])                     # talls de 10 mm, mateix origen
+    assert sync_slice(a, (20, 8, 8), 10, b, (10, 8, 8)) == 5           # z = 50 mm
+    assert sync_slice(a, (20, 8, 8), 19, b, (5, 8, 8)) == 4            # fora del volum: últim tall
+    assert sync_position(a, (20, 8, 8), 19, b, (5, 8, 8)) == (4, False)
+    assert sync_position(a, (20, 8, 8), 10, b, (10, 8, 8)) == (5, True)
+    c = b.copy()
+    c[2, 3] = 30.0                                          # comença 30 mm més amunt
+    assert sync_slice(a, (20, 8, 8), 10, c, (10, 8, 8)) == 2
+
+
+def test_thumbnail_is_small_uint8_and_follows_the_radiological_view():
+    vol = np.zeros((5, 64, 200))
+    vol[:, :, :100] = 1000.0                               # x baixa = esquerra del pacient (afí RAS+)
+    th = thumbnail(vol, np.eye(4), max_px=50)
+    assert th.dtype == np.uint8 and max(th.shape) <= 50
+    assert th[:, : th.shape[1] // 2].mean() < th[:, th.shape[1] // 2:].mean()  # esquerra del pacient → dreta de la pantalla

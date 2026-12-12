@@ -6,9 +6,10 @@ from muscledecode.app.usecases.close_study import CloseStudy
 from muscledecode.app.usecases.expert_route import AnalyzeExpertAnnotations
 from muscledecode.app.usecases.open_study import OpenStudy
 from muscledecode.app.usecases.run_analysis import RunAnalysis
+from muscledecode.app.usecases.save_report import ExportNotAllowedError, SaveFinalReport
 
 __all__ = [
     "AnalyzeExpertAnnotations", "ApplyDecision", "BuildReport", "BuiltReport", "CloseStudy",
     "ComparePatterns", "OpenStudy", "PatternsError", "ReportBlockedError", "ReviewError",
-    "RunAnalysis", "pending_findings",
+    "RunAnalysis", "pending_findings", "ExportNotAllowedError", "SaveFinalReport",
 ]

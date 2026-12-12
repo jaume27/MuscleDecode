@@ -18,6 +18,35 @@
 
 Per provar-ho: `py -m muscledecode.ui.main --demo --usuari jtv` → obrir `sintetic_00` → «Analitzar».
 
+## 0a. Ús per al metge: carpeta DICOM → anàlisi → revisió → informe PDF
+
+1. **Obrir**: doble clic a `MuscleDecode.bat` (o `py -m muscledecode.ui.main`). La pantalla d'inici explica què cal fer. **Entrada = la carpeta d'un pacient** amb els fitxers DICOM (exportació del PACS o del CD; pot tenir subcarpetes per sèrie). Botó «Obrir carpeta del pacient…» o arrossegar-la a la finestra (o damunt del `.bat`). Cada carpeta rep un pseudònim (`pacient_01`…): **mai es mostra el nom de la carpeta**. Si la carpeta no és bona, la pantalla d'inici diu què cal triar.
+2. **Analitzar**: en obrir-la, l'anàlisi comença sola (es pot repetir amb «Analitzar»).
+3. **Revisar** (JO-2, amb `ApplyDecision` de JR-4): pestanya lateral «Troballes» → seleccionar (Ctrl/Maj + clic, o «Seleccionar pendents») → «Acceptar», «Rebutjar» o «No avaluable…» (demana el motiu). Una entrada d'auditoria per troballa, amb qui revisa («Qui revisa?» a l'inici o `--usuari`).
+4. **Informe** (JO-4): pestanya «Informe». Diu què falta fins que tot està revisat; després mostra la vista prèvia (igual que el PDF) i «Desar informe PDF…». El PDF es fa **en memòria** (`ui/report_pdf.py`, Qt) i `app.SaveFinalReport` el desa: **única escriptura al disc**, només on tria el metge, i només si l'exportació és permesa (estudis sintètics sempre; casos clínics només amb `informe.exportacio_autoritzada: true`, que per defecte és `false`). A l'auditoria hi va el nom del fitxer, mai la ruta. Test de seguretat: `test_final_report_pdf_is_written_only_where_the_doctor_chose`.
+
+El PDF porta: capçalera (pseudònim, data, qui revisa, versió), avís **ESTUDI SINTÈTIC** si escau, resum, imatge de referència amb contorns, taula de l'empremta, el text de l'informe de R4 (cada frase enllaçada a un camp), qualitat de la imatge i traçabilitat.
+
+**Estudis per practicar**: `py tools/r1_estudis_demo.py CARPETA --n 3` escriu pacients DICOM sintètics (fantoma de cuixa, dues estacions T1) fora del repositori. Porten la marca `[MD-SINTETIC seed=… nz=…]` a SeriesDescription; en obrir-los, `OpenStudy` hi afegeix els contorns i les referències de veritat del fantoma (`io.sources.synthetic.attach_synthetic_truth`) i la cadena real arriba fins a l'informe. Una carpeta DICOM real no porta la marca i no rep cap contorn: sense segmentació automàtica (PO-8), l'anàlisi hi surt `parcial`.
+
+## 0b. Interfície tipus Starviewer (branca `r1/ui-visor-starviewer`)
+
+Disposició del mockup: miniatures de sèries a l'esquerra · visors al centre amb barra d'eines · panells a la dreta (Músculs, Troballes, Anàlisi) · pestanya «Empremta». Tema fosc. Tot amb PySide6 + pyqtgraph; els càlculs són a `ui/widgets/display.py` (sense Qt, provats sols).
+
+| Què | Com s'usa |
+|---|---|
+| Finestra/nivell | Eina **W** + arrossegar (horitzontal = contrast, vertical = brillantor), o **botó dret** amb qualsevol eina. Preajustos per percentils (a la RM la intensitat no té unitats fixes). |
+| Desplaçar · Zoom | Eines **P** i **Z**; també **botó del mig** (desplaçar) i **Ctrl+roda** (zoom). |
+| Passar talls | **Roda**, **↑/↓**, **RePàg/AvPàg** (de 5 en 5), **Inici/Fi**. |
+| Mesurar | Eina **M** + arrossegar: distància en mm (la imatge es pinta en mm, amb la mida de píxel de l'afí). |
+| Vista inicial | **R**: imatge sencera, zoom 1× i finestra automàtica. |
+| Cantonades | Pseudònim i sèrie · tall · W/L · zoom i mida de píxel. D/E/A/P als costats, sempre des de l'afí. **Mai** nom ni identificadors. |
+| Miniatures | Clic: la sèrie va a la vista activa. |
+| Vistes 1×1 · 1×2 · 2×2 | Tecles **1**, **2**, **4**. Les vistes noves s'omplen soles. Vista activa = vora blava. **Sincronització per posició física** (mm, amb l'afí de cada sèrie, no pel número de tall); si una sèrie no arriba a aquella altura, ho diu: «fora del volum (sinc.)». |
+| Troballes | Llista de troballes proposades; clic = la vista activa va al tall. Acceptar/corregir/rebutjar arribarà amb JR-4 (JO-2). |
+
+Fitxers nous: `ui/widgets/{viewer_grid, viewer_toolbar, series_strip, findings_panel}.py`, `ui/theme.py`. Reescrits: `ui/widgets/slice_viewer.py`, `ui/views/review.py`. Tests: `tests/unit/ui/test_ui_viewer.py` (inclou ratolí de debò) i ampliacions de `test_ui_display.py` i `test_ui_window.py`.
+
 ## 1. Visió general i objectiu
 
 `app` és la capa que orquestra. La `ui` li dona ordres i rep esdeveniments; `app` crida `io`, `processing` i `domain`. Aquestes tres capes no s'importen entre elles. Tot l'estat d'un estudi viu en una `Session` en memòria, que es buida en tancar-lo.
