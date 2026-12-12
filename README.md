@@ -73,5 +73,16 @@ l'anàlisi continua igual: graus, empremta, troballes i informe. És la resposta
    d'estat mostra per quin tall va. Amb `dispositiu: auto` fa servir la GPU (CUDA o la del Mac) si n'hi ha.
    A la CPU, una cuixa real pot trigar uns quants minuts.
 
+**Troballes en estudis no sintètics (Q2).** Sense `quantificacio.focus_min_mm2`, l'anàlisi queda pendent al
+pas `observacions` i no surt cap troballa. Q2 no té cap valor aprovat, i per això `config/default.yaml` no en
+porta. Per provar el prototip, el valor es pot fixar al fitxer local:
+
+```yaml
+quantificacio:
+  focus_min_mm2: 10.0   # PROPOSTA de prototip, no validada
+```
+
+Els estudis sintètics continuen fent servir `demo.focus_min_mm2`.
+
 Els contorns surten com a `font: preentrenat` i amb revisió requerida, i les troballes, com a proposades.
 **Analitzar** torna a la ruta habitual. Si el model no hi és, el botó queda desactivat i en diu el motiu.

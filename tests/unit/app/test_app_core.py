@@ -450,3 +450,24 @@ def test_tolerancies_de_reserva_invalides(tmp_path, param):
     path.write_text(f"fusio_t1_anonimitzat:\n  {param}\n", encoding="utf-8")
     with pytest.raises(ConfigError):
         validated_sections(load_config(path))
+
+
+def test_q2_al_fitxer_local_i_fantomes_amb_demo(app_ctx, tmp_path):
+    """Q2 no té valor compartit; el fitxer local el pot fixar i els fantomes continuen amb el de demo."""
+    assert "focus_min_mm2" not in load_config().section("quantificacio")
+    local = tmp_path / "local.yaml"
+    local.write_text("quantificacio:\n  focus_min_mm2: 10.0\n", encoding="utf-8")
+    cfg = load_config(local=local)
+    assert cfg.section("quantificacio")["focus_min_mm2"] == 10.0
+    vistos = []
+
+    def obs(rel, masks, *, focus_min_mm2, **kw):
+        vistos.append(focus_min_mm2)
+        return _observacions_falses(rel, masks, focus_min_mm2=focus_min_mm2, **kw)
+    for sintetic, esperat in ((True, 0.0), (False, 10.0)):
+        s, b, _ = app_ctx
+        OpenStudy(s, b).execute(synthetic_ref())
+        s.sintetic = sintetic
+        RunAnalysis(s, b, cfg, etapes=_cadena_falsa(observacions_regions=obs)).execute()
+        assert vistos[-1] == esperat
+        assert next(st for st in s.analisi if st["pas"] == "observacions")["estat"] == "fet"
