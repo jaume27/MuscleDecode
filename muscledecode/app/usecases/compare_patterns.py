@@ -72,6 +72,28 @@ class ComparePatterns:
         self.session, self.bus = session, bus
         self.kb, self.enabled, self.pesos, self.policy = kb, enabled, pesos, policy
 
+    def for_review(self, *, approved_version: Optional[str] = None) -> Optional[Suggestion]:
+        """JR-16. Únic punt de presentació. L'aprovació és externa i no té valor per defecte.
+
+        execute() conserva els resultats experimentals, incloses les abstencions, per a
+        l'avaluació. No es passen automàticament a les troballes ni a l'informe.
+        """
+        if (not self.enabled or self.kb is None or self.policy is None or not approved_version
+                or approved_version != self.kb.versio or self.session.sintetic):
+            return None
+        if not self.kb.features or any(
+            f.evidence_status != "verificat" or not f.font.strip() or not f.cohort.strip()
+            or f.font.casefold().startswith("perfil fictici") for f in self.kb.features
+        ):
+            return None
+        suggestion = self.execute()
+        if suggestion is None:
+            return None
+        scored = [s for s in suggestion.scores if not s.abstencio and s.S is not None and s.cobertura > 0]
+        if not scored:
+            return None
+        return Suggestion(suggestion.text, suggestion.referencies, scored)
+
     def execute(self) -> Optional[Suggestion]:
         """Puntua el fingerprint de la sessió amb cada hipòtesi de la base.
 
