@@ -13,8 +13,10 @@ Totes tres **validen abans de retornar** (``validate_fingerprint``): si el resul
 contracte, llancen ``FingerprintValidationError`` i no surt cap fingerprint. Les precondicions del
 builder llancen ``FingerprintBuildError``.
 
-El builder **no modifica cap mesura**: no converteix unitats, no omple buits i no decideix què és
-avaluable. Això és feina de R3, i el QC el fa R2. Tot és en memòria (secció 13).
+El builder **no calcula cap mesura**: no converteix unitats, no omple buits i no decideix què és
+avaluable. Això és feina de R3, i el QC el fa R2. L'única excepció són els efectes declarats pel QC
+(JR-2, D5/C9): ``qc_effects.apply_qc_effects`` hi aplica la taula «incidència → mesures → codi» i
+deixa les mesures afectades ``no_avaluable`` (mai 0), sobre còpies. Tot és en memòria (secció 13).
 """
 
 from __future__ import annotations
@@ -40,6 +42,7 @@ from muscledecode.model.validate import schema_version, sign_path, region_field_
 from .aggregates import build_aggregates
 from .atypical import asymmetry_findings
 from .protocols import FusedLike, QCLike
+from .qc_effects import QCEffectsError, apply_qc_effects
 
 __all__ = [
     "FingerprintBuildError", "build_fingerprint", "build_fingerprint_expert", "attach_signs",
@@ -220,6 +223,15 @@ def _capacity_limitations(caps: Mapping[str, bool], series: Sequence[SeriesInfo]
     return out
 
 
+def _qc_effects(regions: list[RegionObservation], qc: QCLike, caps: Mapping[str, bool],
+                series: Sequence[SeriesInfo]) -> list[RegionObservation]:
+    """Efectes del QC sobre les mesures (JR-2, ``qc_effects.py``). Errors → ``FingerprintBuildError``."""
+    try:
+        return apply_qc_effects(regions, qc.incidencies, caps, series)
+    except QCEffectsError as exc:
+        raise FingerprintBuildError(str(exc)) from exc
+
+
 def _sorted_regions(regions: Iterable[RegionObservation]) -> list[RegionObservation]:
     # Contracte H3 (JR-9): el diccionari de `observacions_regions` es recorreria per les claus.
     if isinstance(regions, Mapping):
@@ -363,6 +375,7 @@ def build_fingerprint(
     regs = _sorted_regions(regions)
     qc_json = _qc_block(qc)  # comprova primer que qc té els camps de QCReport
     caps = _capacitats(qc)
+    regs = _qc_effects(regs, qc, caps, series)  # JR-2 (D5/C9)
     return _assemble(
         estudi=_estudi(study, series), proveniencia=_proveniencia(config_sha256, versions, "B"),
         adquisicio=_adquisicio(series, fused), qc=qc_json, capacitats=caps, regions=regs,
