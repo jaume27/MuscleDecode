@@ -303,13 +303,14 @@ Marqueu cada casella quan la PR sigui a `main`.
 - [ ] Esquema oficial de [PS] (JR-6)
 - [x] Signes (trefoil)
 - [x] Contractes H1–H3 verificats (JR-9)
+- [x] Prova sintètica de recàlcul, revisió i informe en memòria (JR-3)
 - [x] Estats finals i errors visibles (JO-8)
 - [x] `RunAnalysis` de punta a punta amb el fantoma (JO-1)
 
 **Revisió i informe**
 - [x] Màquina d'estats i auditoria (domini)
 - [x] Informe traçable, text i HTML (domini)
-- [ ] Casos d'ús clínics (JR-4)
+- [x] Casos d'ús clínics (JR-4)
 - [ ] Revisió a la UI (JO-2)
 - [x] Vista del fingerprint (JO-5)
 - [ ] Format de l'informe acordat (JR-7)

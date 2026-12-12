@@ -234,6 +234,16 @@ Correccions d'una revisió de correcció de tot el codi de R4, cadascuna amb un 
 | R8 | `tools/eval/ranking`: `S` pot ser un real de numpy (com admet `DiseaseScore`), mai booleà. | [PROPOSTA] |
 | R9 | Pendents de `model` (congelat, cal acord): `Mesura.to_dict` copia `parametres` sense normalitzar-los a JSON, i `validate` no detecta un `NaN` de numpy dins de `parametres`. Proposta: passar `parametres` pel mateix normalitzador que el `detall` del QC. | [PENDENT] |
 
+## Integració de R4 a main
+
+Les notes de cada branca recullen les decisions originals. En integrar-les s'han verificat els punts següents.
+
+- **JR-1.** El paquet inclou `config/default.yaml`, regles, esquema i plantilles. `python -I tests/installed_smoke.py` prova el paquet instal·lat amb un fantoma, revisió simulada i informes en memòria. El flux de GitHub Actions repeteix aquesta prova i la bateria de tests a Windows i Ubuntu.
+- **JR-9.** H1–H3 utilitzen els mòduls reals. JA-5 ja valida l'espaiat i ignora els vòxels no finits de les referències sintètiques.
+- **JR-2.** `biaix_n4` és un avís per estació. Per a `buits_material`, l'aplicació ja exclou els vòxels abans de quantificar. El fingerprint manté tots dos avisos. El test de cobertura inclou també identificadors amb xifres.
+- **JR-3.** La prova de la Ruta B executa `OpenStudy`, `RunAnalysis` i `edit_contour`. Contrasta el resultat amb el càlcul per etapes i torna a quantificar després de corregir un contorn.
+- **JR-4.** Els casos d'ús es poden importar des de `muscledecode.app`. Les decisions i els informes empren l'usuari de la sessió si no se n'indica un altre. El Motor 2 està desactivat per defecte. El panell de revisió i la vista de l'informe corresponen a JO-2 i JO-4.
+
 ## JR-1 · `r4/jr1-packaging-ci` (empaquetat, dependències i CI)
 
 - **[FONT]** `docs/tasques_equip.md` (JR-1) i `docs/provisionals_i_compatibilitat.md` (A1, A2, A3, A8): `pyproject.toml`, `requirements.txt` amb `jsonschema>=4.18` i sense `matplotlib`, CI a Linux i Windows, README.
@@ -252,8 +262,8 @@ Tests d'integració dels contractes H1, H2 i H3 de `docs/tasques_equip.md` §3, 
 | # | Decisió | Tipus |
 |---|---|---|
 | J1 | La cadena és real fins on hi ha codi a `main`: fantoma partit en dues estacions amb un tall de buit → `fuse_stations` → `run_qc` → `ExpertImportSegmenter` (referències `greix_subcutani` i `fons` del fantoma al `context`) → Ĩ → `observacions_regions` (JA-2) → `escales_t1` (JA-3) → `list(per_id.values())` → `build_fingerprint`. El `NaN` el posa la fusió real al buit (C12), no el test. | [PROPOSTA] |
-| J2 | `relative_intensity_t1` (PO-3) no és a `main`. `_fantoma_contractes.relative_intensity_t1_doble` té exactament la signatura de H1 i està marcat `# TODO(pendent): PO-3`. Si existeix `muscledecode.processing.preproc.intensity`, s'importa la funció real (sense capturar errors d'import) i els mateixos tests de H1 la proven a ella. | [PENDENT PO-3] |
-| J3 | El doble pren la mediana del fons, com `tools/synthetic/relativa.py`. No és una decisió de C5: la mitjana o la mediana les tria el Pol. Amb la funció real, la comparació amb `relativa.py` se salta fins que PO-3 declari la tolerància. Els altres tests de H1 (geometria, `NaN`, tall sense referència, mediana del greix subcutani = 1, traça) s'apliquen sense canvis. | [PENDENT C5] |
+| J2 | La prova importa directament `relative_intensity_t1` de PO-3 i comprova la signatura amb `ImageVolume`. | Verificat |
+| J3 | C5 usa la mediana de les referències finites. Amb les mateixes màscares la comparació accepta un error absolut de fins a 1e-6 i exigeix els mateixos NaN. | Verificat |
 | J4 | C6: el test exigeix que les entrades noves de `transformacions` diguin explícitament `nlm` i que conservin la traça anterior com a prefix. El format exacte del text no està fixat. | [FONT C6] / [PROPOSTA format] |
 | J5 | H1 diu que d'un tall sense referència «es diu per què», però la signatura retorna només un `ImageVolume` i no defineix on va el motiu. El test només comprova que el tall surt sencer `NaN`, mai 0. | [PENDENT Pol] |
 | J6 | D4 no està decidida. Els tests d'escales fan servir les dues polítiques de `POLITIQUES` (`no_avaluable` i `rang`) i els talls publicats de `thresholds.py`. No s'inventa cap llindar ni cap codi. | [FONT JA-3] |
@@ -264,20 +274,20 @@ Tests d'integració dels contractes H1, H2 i H3 de `docs/tasques_equip.md` §3, 
 
 | Contracte | Real | Doble o pendent |
 |---|---|---|
-| H1 | `fuse_stations`, `ExpertImportSegmenter` (referències a la graella del volum) | `relative_intensity_t1` (PO-3). PO-2 tampoc no és complet: `ExpertImportSegmenter` només copia les referències que rep al `context` (vegeu J9) |
-| H2 | `observacions_regions` (JA-2), `escales_t1` i `Thresholds` (JA-3) | Rep la Ĩ del doble |
+| H1 | `fuse_stations`, `ExpertImportSegmenter`, `relative_intensity_t1` | — |
+| H2 | `observacions_regions`, `escales_t1` i `Thresholds` | D4 provisional |
 | H3 | `build_fingerprint` i `build_fingerprint_expert` amb `FusedVolume` i `QCReport` reals | — |
 
-La casella «Contractes H1–H3 verificats (JR-9)» de la §7 **no es marca**. H1 encara depèn del doble de PO-3, i el requisit de PO-2 (tot segmentador omple `greix_subcutani` i `fons`) no és a `main`.
+Els tests cobreixen el buit entre estacions, les referències i la conversió del diccionari de regions en una llista d'observacions.
 
-### Punts per als companys (no s'ha tocat el seu codi)
+### Observacions originals de JR-9 resoltes durant la integració
 
 | # | Punt | Tipus |
 |---|---|---|
-| J9 | `ExpertImportSegmenter.segment` (`processing/segmentation/expert_import.py`, l. 105-116) no exigeix ni calcula `greix_subcutani`/`fons`. Sense `context["referencies"]`, `SegmentationResult.referencies` queda buit (`base.py`, l. 39), i H1 no es pot cridar. Pol: decidir a PO-2 si el segmentador falla en tancat o si la integració aporta les referències. | [PENDENT PO-2] |
-| J10 | L'exemple de H3 de la §3 (`docs/tasques_equip.md`, l. 144) no passa `referencies=`, però `build_fingerprint` falla en tancat sense les cites de `criteri_ref` (C21). Cal `referencies={**REF_QUANT, **REF_GRADING}`, com fan aquests tests. | [PROPOSTA d'esmena a la §3] |
-| J11 | `relativa_des_de_veritat` (`tools/synthetic/relativa.py`, l. 26-27) fa `np.median` sense filtrar els `NaN`: amb un sol vòxel de referència `NaN`, tot el tall queda `NaN`. El doble només fa servir els vòxels finits. Amb el buit de la fusió (tall sencer `NaN`) coincideixen. | [PROPOSTA a R3] |
-| J12 | `fat_t1._comprova_geometria` (`processing/quantification/fat_t1.py`, l. 177-184) compara la forma i l'afí, però no `spacing_mm`. `morphometry` fa servir l'espaiat de la màscara i `fat_t1` el de Ĩ. Si les dues geometries no són coherents, els resultats divergeixen sense cap avís (T3: la coherència és de `processing`). | [PROPOSTA a R3] |
+| J9 | El segmentador lliura les referències de greix i fons sobre la graella del volum. | PO-2 |
+| J10 | L'exemple H3 i l'aplicació passen les cites de quantificació i graduació al constructor. | JO-1 |
+| J11 | La referència sintètica calcula les medianes dels vòxels finits. | JA-5 |
+| J12 | La quantificació valida l'espaiat de cada màscara i el de la imatge. | JA-5 |
 
 Com executar-los:
 
@@ -339,7 +349,7 @@ Incidències **sense efecte** sobre les mesures (`SENSE_EFECTE`, cadascuna amb e
 
 Test d'integració de la cua (contracte H3) sobre un fantoma: `tests/integration/test_h3_cua.py`, amb l'ajuda `tests/integration/_fantoma_h3.py`. És l'exemple que copia el Joan per a JO-1. No toca cap codi de producció.
 
-Cadena, amb les funcions reals de `main`: sessió després del QC (`fuse_stations` → `mask_to_geometry` → `run_qc`, amb els paràmetres de `validated_sections`, com `RunAnalysis`) → `ExpertImportSegmenter().segment(...)` → Ĩ → `observacions_regions(rel, masks, focus_min_mm2=..., **config.section("quantificacio_t1"))` → `[dataclasses.replace(obs, escales=escales_t1(obs.mesures, llindars)) ...]` → `build_fingerprint(study, study.series, session.fused["T1"], qc, regions, None, config.sha256, versions, referencies={**REF_QUANT, **REF_GRADING})` → `attach_signs(fp, evaluate_signs(fp, load_default_rules()))` → `findings_from_fingerprint(fp)` → `ReviewStateMachine` → `build_report` → `render_report(informe, "html")`.
+La sessió sintètica es crea amb el flux real de la Ruta B. El test compara l'empremta i les troballes abans de fer la revisió amb la màquina d'estats del domini.
 
 | # | Decisió | Classe |
 |---|---|---|
@@ -350,14 +360,47 @@ Cadena, amb les funcions reals de `main`: sessió després del QC (`fuse_station
 | I5 | Ordre de la revisió a l'exemple: primer es corregeix, es recalcula, es reobre (`reopen_after_recompute`) i se substitueix el text de les troballes que han canviat (`replace_finding`). Després es rebutja, es marca «no avaluable» i s'accepta la resta. El test comprova que cap troballa ja decidida queda amb un valor antic. | [PROPOSTA] |
 | I6 | Correcció simulada: s'esborra el múscul d'un tall (`font="corregit_metge"`). `correccio={"contorn": {"tall": k, "poligons": []}}` només és un exemple: el format no està acordat. | [PENDENT JO-2, JR-4] |
 | I7 | L'auditoria de la revisió és una llista a part. `Session.audit` guarda `app.session.AuditEntry` (`accio`, `detall`, `usuari`), i `AuditLog` rebutja qualsevol element que no sigui un `model.types.AuditEntry`. Això contradiu RV1, que deia que la màquina treballa sobre `Session.audit`. | [PENDENT JR-4, JO-1] |
-| I8 | Dobles marcats amb `TODO(pendent)`: les referències `greix_subcutani` i `fons` surten de la veritat del fantoma (PO-2), i `relative_intensity_t1` té la signatura de H1 però delega en `tools/synthetic/relativa.py` (PO-3). | [PENDENT PO-2, PO-3] |
-| I9 | Valors de prova, no decisions: `focus_min_mm2 = 0,0` (cap mínim, el mateix que fan servir els tests de R3), la política de D4 `"no_avaluable"` (també es prova `"rang"`, perquè D4 no està decidida), `versions = {"muscledecode": "dev"}` i rellotge fix a l'auditoria. | [PENDENT D1, D4, JR-1] |
+| I8 | Les referències provenen del lector sintètic i la normalització prové de PO-3. | Verificat |
+| I9 | La prova carrega el llindar de la demo, les opcions de GMM i la política de graus del YAML. També prova la política alternativa de rangs. | Verificat |
 | I10 | Falla en tancat: l'error d'orientació del QC i la falta de referències no deixen crear el fingerprint. Un fingerprint que no valida no passa per `attach_signs` ni per `build_report`. L'informe es refusa si hi ha troballes `proposada` o `corregida`, o si en falta alguna. | [FONT §9.2, D16] |
 | I11 | Zero escriptures: el test principal s'executa tal qual en un procés `python -I -B` amb un audit hook instal·lat abans de cap import. Es vigilen les escriptures, els temporals, la xarxa i els subprocessos, amb el HOME buit. També es comprova que l'arbre del repositori no canvia. Un test de control demostra que la guarda detecta una escriptura. | [FONT §13, D18] |
 | I12 | `tests/integration/` no té `__init__.py` ni `conftest.py`: una altra branca hi afegeix `test_contractes_*.py`. El test importa l'ajuda amb `from ._fantoma_h3` i, si falla, amb `from _fantoma_h3`, així que funciona amb paquet i sense. | [PROPOSTA] |
 
-Pendents que ha trobat la integració (no s'han corregit aquí):
+Límits de la revisió i canvis de la integració
 
 - **Recàlcul i troballes ja decidides (R4, JR-4).** Amb `abast="conjunt"`, editar un contorn torna a ajustar la GMM de tots els músculs. Si una troballa ja acceptada canvia de valor, no hi ha cap operació per tornar-la a `proposada`. Si el recàlcul canvia el conjunt de troballes, tampoc no se'n poden afegir ni treure amb auditoria. Al fantoma només canvien les troballes de la regió corregida.
-- **`corregida` → `acceptada` sense recàlcul (R4).** D15 permet canviar qualsevol decisió, i per tant també acceptar una troballa corregida sense passar per `reopen_after_recompute`. Així es perd la correcció en silenci (només en queda constància a l'auditoria). Cal decidir si es bloqueja.
+- **Correccions.** Es bloqueja l'acceptació directa d'una troballa corregida. L'aplicació ha de recalcular i reobrir la proposta. Si canvia el text revisat, `BuildReport` bloqueja l'informe encara que coincideixi l'identificador.
 - **Frases (C23, R4).** `csa_max`, `n_focus` i `focus_max_mm2` no tenen terme, i `n_focus` surt com a «4,0 focus», perquè `Mesura.to_dict` converteix el valor a `float` (`model`, congelat).
+
+## JR-4 · `r4/jr4-usecases-revisio`
+
+Tres casos d'ús nous a `muscledecode/app/usecases/` (excepció JR-4 de `docs/tasques_equip.md` §1.1): `apply_decision.py`, `build_report.py` i `compare_patterns.py`. Segueixen la convenció d'`OpenStudy` i `RunAnalysis`: classe amb `(session, bus)` i `execute()`, sense estat propi, sense Qt i sense escriure res al disc. Tests a `tests/unit/app/test_usecases_revisio.py`. No s'ha modificat cap fitxer existent del Joan ni de `model`.
+
+| # | Decisió | Classe |
+|---|---|---|
+| U1 | `ApplyDecision(session, bus, *, usuari=None, clock=utc_now_iso)`. `execute(decision, usuari=None) -> Finding` passa la `ReviewDecision` per `ReviewStateMachine` sobre `Session.findings` i publica `FindingUpdated(finding_id)`. `reopen(finding_id, usuari=None, *, detall=None)` és el pas de D14 després del recàlcul. | [FONT §9.4, §10.5] |
+| U2 | **Sense estat propi.** Cada crida crea la màquina sobre `Session.findings`, que és l'única font de l'estat de les troballes. En tancar l'estudi no queda cap referència al cas fora de la sessió. Es perd `decision_for()` entre crides; la correcció queda resumida a l'auditoria. | [PROPOSTA] |
+| U3 | **Desajust d'`AuditEntry`.** `Session.audit` és `list[app.session.AuditEntry]` (`accio`, `detall`, `usuari`) i `ReviewStateMachine` exigeix `list[model.types.AuditEntry]`: passar-li `Session.audit` dona `TypeError` tan bon punt `OpenStudy` hi ha escrit. El cas d'ús dona a la màquina una llista temporal i en copia cada entrada a `Session.audit` com a `AuditEntry("revisio", "<id>: <abans> -> <després>; moment=<ISO>; <detall>", usuari)`. No es toca cap dels dos tipus. | [PROPOSTA] |
+| U4 | Per a cada decisió es valida l'usuari de la crida, del constructor o de la sessió, per aquest ordre. Si manca, es rebutja la decisió. | JO-7 |
+| U5 | Les transicions invàlides (`InvalidTransition`: troballa desconeguda, decisió repetida sense canvi, `reopen` d'una troballa no corregida) no canvien la sessió, no s'auditen i no publiquen res. | [PROPOSTA] |
+| U6 | `BuildReport(session, bus, *, template="informe.j2")`. `execute(formats=("text", "html"), usuari=None) -> BuiltReport(report, rendered)`, amb `rendered` com a `format → bytes` de només lectura. Escriu `AuditEntry("informe", ...)` i publica `ReportReady()`. **No escriu res al disc**: desar és JO-4. | [FONT §10.6] / [PROPOSTA] |
+| U7 | `BuildReport` falla en tancat abans de construir res: sense estudi o sense fingerprint, `ReportNotReadyError`; amb alguna troballa `proposada` o `corregida` (D14, D16), `ReportBlockedError(ReportNotReadyError)` amb `pending` (ids ordenats). No hi ha cap esdeveniment de refús a `app/events.py`, i per això el refús és una excepció. Els errors del domini (troballes d'un altre fingerprint, contracte) es propaguen. | [PROPOSTA] |
+| U8 | Els formats es validen abans de fer res (buit, repetit o fora de `("text", "html")` → `ValueError`). El format final és JR-7. | [PENDENT JR-7] |
+| U9 | `ComparePatterns(session, bus, kb=None, *, enabled=False, pesos="iguals", policy=None)`. **Desactivat per defecte:** `execute()` retorna `None` sense mirar la sessió, sense cridar el domini, sense auditoria ni esdeveniments. | [FONT §6.4] / [PENDENT JR-5] |
+| U10 | Activat, exigeix una `KnowledgeBase` explícita (no n'hi ha cap de real) i no posa cap `ScoringPolicy` per defecte: sense política, totes les hipòtesis s'abstenen (K17). Retorna `Suggestion(SUGGESTION_TEXT, fonts de la base, scores)`, escriu `AuditEntry("motor2", ...)` i **no modifica** `Session.findings`. | [PROPOSTA] |
+| U11 | La revisió i l'informe no depenen mai del Motor 2. Convertir la suggeriment en troballes (`findings_from_fingerprint(fp, [suggestion])`) és una decisió d'`app` (JO-1) un cop aprovat el Motor 2. Les hipòtesis abstingudes no generen cap troballa. | [PROPOSTA] |
+
+### Integració amb l'aplicació i propostes pendents
+
+1. **Fet.** Els casos d'ús estan disponibles a `muscledecode.app` i `muscledecode.app.usecases`.
+2. **`Session`** (`app/session.py`), camps opcionals i buidats a `clear()`:
+   - `report: Optional[BuiltReport] = None`: l'últim informe construït, per a la vista i per a `SaveFinalReport` (JO-4);
+   - `suggestions: list[Suggestion]`: la sortida de `ComparePatterns`, només si el Motor 2 s'aprova;
+   - opcional, `review_audit: list[model.types.AuditEntry]`: el registre del domini complet, si es vol desar amb l'informe. Amb aquest camp, `ApplyDecision` el podria passar directament a la màquina.
+3. **Unificar `AuditEntry`** (`app/session.py:13` i `model/types.py:700`), si l'equip ho vol. Es pot fer servir el de `model` per a la revisió o fer que `AuditLog` admeti tots dos tipus. Fins llavors, val la còpia d'U3.
+4. **Esdeveniment de refús** opcional a `app/events.py` (p. ex. `ReportBlocked(pending: tuple[str, ...])`) si la UI el prefereix a l'excepció.
+5. **Configuració del Motor 2** (`config/default.yaml`): no s'hi afegeix cap secció. Si s'aprova, `motor2.activat: false` per defecte, sense cap valor de `ScoringPolicy` mentre no tingui font.
+
+### Correcció de documentació pròpia
+
+- `ApplyDecision` utilitza la llista temporal d'U3 i adapta l'auditoria al format de la sessió.

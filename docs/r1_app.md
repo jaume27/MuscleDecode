@@ -13,7 +13,7 @@
 | JO-6 · Ruta C (graus experts) | ✅ bloc 1 · ⚠ format provisional (Q9) | Botó «Graus experts…»: llegeix un CSV, valida fila a fila i en fa l'empremta i les troballes proposades. |
 | JO-7 · Usuari a l'auditoria | ✅ · ⚠ provisional (RV5) | `--usuari dr.x` en obrir l'app; queda a cada entrada d'auditoria. No és una contrasenya. |
 | EQ-6 · Prova real amb el fantoma | `completa` | Les rutes B i C generen empremtes vàlides i troballes proposades. Prova de fallada controlada a la UI. |
-| JO-2 · JO-4 | ⏳ bloquejades | Esperen JR-4 (casos d'ús de revisió) i JR-7 (format de l'informe), del Jordi. |
+| JO-2 · JO-4 | Pendents a la UI | JR-4 ja permet revisar i construir l'informe en memòria. El format definitiu depèn de JR-7. |
 | JO-3 | ⏳ bloquejada | Espera els criteris del reinici de z (P12). |
 
 Per provar-ho: `py -m muscledecode.ui.main --demo --usuari jtv` → obrir `sintetic_00` → «Analitzar».
@@ -92,7 +92,7 @@ python -m pytest tests/unit/app tests/security -q
 - **Ruta B.** `RunAnalysis` aplica N4 al volum fusionat, calcula la intensitat relativa i passa les opcions de `quantificacio_t1` a `observacions_regions`. La segmentació necessita contorns experts i referències de greix subcutani i fons. Sense aquestes entrades el procés queda parcial.
 - **Focus (Q2).** La font `SyntheticStudyRef` admet `demo.focus_min_mm2 = 0.0` per comptar tots els focus del fantoma. El registre del pas ho indica. Per a les altres fonts cal un valor explícit a `quantificacio.focus_min_mm2`. Si falta, les mesures queden pendents.
 - **Mercuri (D4).** `Thresholds.des_de_config` llegeix `grading`. Provisionalment, els graus sense calibrar es marquen com a `no_avaluable`. La pestanya «Empremta» manté el percentatge T1 quan es pot mesurar i mostra el motiu del grau no avaluable en passar-hi el ratolí. «—» indica que manca la dada.
-- **QC (D5).** La quantificació de greix exclou els vòxels de `mascares_exclusio` en una còpia de la imatge relativa. Es conserven els contorns anatòmics. Queden pendents els altres efectes de QC sobre les mesures (JR-2) i la comprovació del camp de biaix N4 per estació.
+- **QC (D5).** L'aplicació exclou els vòxels de `mascares_exclusio` del càlcul del greix T1. JR-2 aplica els efectes del control de qualitat al fingerprint abans d'avaluar signes i proposar troballes. Les observacions originals continuen disponibles a la sessió. Queda pendent la comprovació del camp de biaix N4 per estació.
 - **Ruta C (Q9).** El CSV encara té format provisional. L'auditoria permet relacionar els graus amb les files d'origen. Cal seleccionar el fitxer de l'estudi correcte, perquè el format provisional no inclou cap identificador d'estudi. El visor avisa si el tall demanat queda fora del volum seleccionat.
 - **Tasques pendents.** Revisió i informe a la interfície (JO-2 i JO-4), reinici de z (JO-3), format definitiu de graus experts (JO-6) i acord sobre l'identificador de l'usuari (JO-7, RV5). Només es fusionen les seqüències amb regla de R2.
 

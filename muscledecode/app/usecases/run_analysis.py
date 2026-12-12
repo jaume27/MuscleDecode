@@ -64,7 +64,7 @@ ESTATS_FINALS = ("completa", "parcial", "fallida", "no_avaluable")
 FUSION_KEYS = {"z_tol_frac", "spacing_rel_tol", "orient_tol", "duplicate_overlap_frac",
                "motion_threshold_vox", "min_fit_voxels", "max_voxels"}
 REFERENCIES_INTENSITAT = ("greix_subcutani", "fons")      # contracte H1
-VERSIO_MUSCLEDECODE = "0.1.0-dev"
+VERSIO_MUSCLEDECODE = "0.1.0"
 
 
 class AnalysisError(RuntimeError):

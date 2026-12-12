@@ -1,7 +1,14 @@
 """Casos d'ús de l'app (secció 9.1). Cap importa Qt."""
+from muscledecode.app.usecases.apply_decision import ApplyDecision, ReviewError, pending_findings
+from muscledecode.app.usecases.build_report import BuildReport, BuiltReport, ReportBlockedError
+from muscledecode.app.usecases.compare_patterns import ComparePatterns, PatternsError
 from muscledecode.app.usecases.close_study import CloseStudy
 from muscledecode.app.usecases.expert_route import AnalyzeExpertAnnotations
 from muscledecode.app.usecases.open_study import OpenStudy
 from muscledecode.app.usecases.run_analysis import RunAnalysis
 
-__all__ = ["AnalyzeExpertAnnotations", "CloseStudy", "OpenStudy", "RunAnalysis"]
+__all__ = [
+    "AnalyzeExpertAnnotations", "ApplyDecision", "BuildReport", "BuiltReport", "CloseStudy",
+    "ComparePatterns", "OpenStudy", "PatternsError", "ReportBlockedError", "ReviewError",
+    "RunAnalysis", "pending_findings",
+]

@@ -17,8 +17,8 @@ Decisions:
   una troballa ``corregida`` encara espera el recàlcul (D14), i el fingerprint encara té el valor
   antic; tancar l'informe en aquest punt hi escriuria un valor que el metge ha corregit.
 
-La màquina treballa sobre el ``dict`` i la ``list`` que rep (p. ex. ``Session.findings`` i
-``Session.audit`` de R1): substitueix cada ``Finding`` per una còpia nova, no el muta.
+La màquina substitueix cada ``Finding`` a ``Session.findings``. ``ApplyDecision`` adapta
+les entrades del registre del domini al format de ``Session.audit``.
 """
 
 from __future__ import annotations
@@ -102,6 +102,8 @@ class ReviewStateMachine:
         self._check_user(usuari)
         current = self._get(decision.finding_id)
         target = TARGET_STATE[decision.decisio]
+        if current.estat == "corregida" and target == "acceptada":
+            raise InvalidTransition(f"{current.id}: cal recalcular i reobrir la troballa abans d'acceptar-la")
         if current.estat == target and decision.decisio != "corregir":
             raise InvalidTransition(f"{current.id}: ja és '{target}' (cap canvi)")
         parts = [f"decisio={decision.decisio}"]
