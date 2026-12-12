@@ -6,7 +6,7 @@ from typing import Callable
 from muscledecode.app.events import EventBus, StudyOpened
 from muscledecode.app.session import AuditEntry, Session
 from muscledecode.app.usecases.close_study import CloseStudy
-from muscledecode.io import StudyReadResult, StudyRef, open_any
+from muscledecode.io import StudyReadResult, StudyRef, SyntheticStudyRef, open_any
 
 
 class OpenStudy:
@@ -23,9 +23,14 @@ class OpenStudy:
         res = self.reader(ref)
         s = self.session
         s.study = res.study
+        s.sintetic = isinstance(ref, SyntheticStudyRef)
         s.volumes.update(res.volumes)
         s.masks.update(res.anotacions)
+        s.anotacions.update(res.anotacions)
+        s.referencies_expertes.update(res.referencies)
+        s.geometria_referencies = res.geometria_referencies
         s.incidencies_lectura.extend(res.incidencies)
         s.series_repetides.extend(res.series_repetides)
-        s.audit.append(AuditEntry("obrir_estudi", f"{res.study.id_pseudonim}: {len(res.volumes)} sèries"))
+        s.audit.append(AuditEntry("obrir_estudi", f"{res.study.id_pseudonim}: {len(res.volumes)} sèries",
+                                  usuari=s.usuari))
         self.bus.publish(StudyOpened(res.study.id_pseudonim, len(res.volumes)))

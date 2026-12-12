@@ -2,6 +2,8 @@
 
 `--demo` llista estudis sintètics fets amb el fantoma de R3 en memòria: no cal cap fitxer.
 `--root` llista les carpetes d'estudi d'una carpeta de només lectura (amb pseudònims).
+`--usuari ID` identifica qui fa servir l'aplicació a l'auditoria (JO-7, PROVISIONAL fins RV5): un codi
+curt, sense espais ni dades personals (p. ex. «dr.x»). No hi ha contrasenya: no és autenticació.
 """
 from __future__ import annotations
 
@@ -24,9 +26,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(prog="muscledecode", description="MuscleDecode (prototip)")
     ap.add_argument("--root", type=Path, help="carpeta amb un estudi DICOM per subcarpeta (només lectura)")
     ap.add_argument("--demo", action="store_true", help="estudis sintètics en memòria (fantoma de R3)")
+    ap.add_argument("--usuari", help="codi de qui revisa, per a l'auditoria (provisional, RV5)")
     args = ap.parse_args(argv)
     if args.root is None and not args.demo:
         ap.error("cal --demo o --root CARPETA")
+    from muscledecode.app import Session, valida_usuari
+
+    session = Session()
+    if args.usuari is not None:
+        try:
+            session.usuari = valida_usuari(args.usuari)
+        except ValueError as e:
+            ap.error(str(e))
 
     from PySide6.QtWidgets import QApplication
     import pyqtgraph as pg
@@ -35,7 +46,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     pg.setConfigOptions(imageAxisOrder="row-major", antialias=True)
     app = QApplication.instance() or QApplication(sys.argv[:1])
-    win = AppWindow(build_refs(args.root, args.demo))
+    win = AppWindow(build_refs(args.root, args.demo), session=session)
     win.show()
     return app.exec()
 

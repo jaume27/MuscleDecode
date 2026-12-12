@@ -68,7 +68,11 @@ def test_open_analyze_contours_and_close(qapp, win):
     assert win.review.volume_combo.currentText() == "fusio_T1"
     assert win.progress.value() == 100
     txt = win.review.qc_text.toPlainText()
-    assert "grau_t1: sí" in txt and "segmentacio: pendent" in txt
+    assert "grau_t1: sí" in txt and "segmentacio: fet" in txt     # JO-1: contorns importats amb ExpertImportSegmenter
+    assert win.session.resultat["estat"] == "completa"
+    assert win.review.fingerprint.table.rowCount() == 8
+    assert "Ruta B" in win.review.fingerprint.summary.text()
+    assert f"Resultat de l'anàlisi: {win.session.resultat['estat']}" in txt
     win.review.viewer.set_slice(6)
     ov = win.review.viewer.overlay_array()
     assert ov is not None and (ov[..., 3] > 0).sum() > 100
@@ -83,6 +87,21 @@ def test_open_analyze_contours_and_close(qapp, win):
     win.review.viewer.set_visible_masks(win.review.muscles.visible())
     cols = np.nonzero(win.review.viewer.overlay_array()[..., 3] > 0)[1]
     assert cols.size and cols.max() < 224 / 2
+
+    win.review.volume_combo.setCurrentIndex(win.review.volume_combo.count() - 1)
+    win.review.tabs.setCurrentIndex(1)
+    win.review.fingerprint.table.cellDoubleClicked.emit(0, 2)
+    assert win.review.tabs.currentIndex() == 0 and win.review.volume_combo.currentText() == "fusio_T1"
+
+    # EQ-6: repetir amb una configuració invàlida no deixa cap resultat de la primera anàlisi.
+    from muscledecode.app.config import Config
+    p.config = Config(data={"qc": {"incorrecte": 1}}, sha256="0" * 64)
+    win.review.analyze_button.click()
+    _wait(qapp, p)
+    assert win.session.resultat["estat"] == "fallida"
+    assert "configuracio" in win.review.qc_text.toPlainText()
+    assert not win.session.findings and win.session.fingerprint is None
+    assert win.review.fingerprint.table.rowCount() == 0
 
     volumes, masks = win.session.volumes, win.session.masks
     win.review.close_button.click()
@@ -111,3 +130,42 @@ def test_main_requires_a_source():
     from muscledecode.ui.main import main
     with pytest.raises(SystemExit):
         main([])
+
+
+def test_expert_grades_fill_the_fingerprint_tab(qapp, win, tmp_path):
+    """Ruta C (JO-6) + vista d'empremta (JO-5) amb un CSV sintètic."""
+    csv = tmp_path / "graus.csv"
+    csv.write_text("id_regio,escala,valor,tall_index,x_mm,y_mm,z_mm\n"
+                   "cuixa.semitendinos.D,mercuri_intern_0_5,4,24,-62.1,-8.4,-318\n"
+                   "cuixa.gracil.D,mercuri_intern_0_5,0,24,-40,5,-318\n"
+                   "cuixa.sartori.E,mercuri_intern_0_5,9,3,0,0,0\n", encoding="utf-8")
+    p = win.presenter
+    win.study_list._open()
+    _wait(qapp, p)
+    p.load_expert_grades(csv)
+    _wait(qapp, p)
+    fv = win.review.fingerprint
+    assert win.session.resultat["estat"] == "parcial"                    # la fila 3 és fora d'escala
+    assert "Ruta C" in fv.summary.text() and fv.table.rowCount() == 2
+    cells = {fv.cell_text(r, 1): (fv.cell_text(r, 2), fv.cell_text(r, 3)) for r in range(fv.table.rowCount())}
+    assert cells["gracil"] == ("0 (expert)", "—") and cells["semitendinos"] == ("4 (expert)", "—")
+    row = next(r for r in range(fv.table.rowCount()) if fv.cell_text(r, 1) == "semitendinos")
+    seen = []
+    fv.sliceRequested.connect(seen.append)
+    anterior = win.review.viewer.current_slice
+    fv.table.cellDoubleClicked.emit(row, 2)
+    assert win.review.viewer.current_slice == anterior  # 24 queda fora del volum
+    assert seen == [24]
+    assert "fila 3" in win.review.qc_text.toPlainText()
+    p.load_expert_grades(tmp_path / "inexistent.csv")
+    _wait(qapp, p)
+    assert win.session.resultat["estat"] == "fallida"
+    assert fv.table.rowCount() == 0 and not win.session.findings and win.session.fingerprint is None
+    p.close_study()
+    assert fv.table.rowCount() == 0 and win.session.fingerprint is None
+
+
+def test_main_rejects_a_doctor_id_with_spaces():
+    with pytest.raises(SystemExit):
+        from muscledecode.ui.main import main
+        main(["--demo", "--usuari", "Joan Tejero"])

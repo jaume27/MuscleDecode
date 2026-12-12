@@ -1,34 +1,82 @@
-"""Executar l'anàlisi (flux 10.2) amb les peces que ja existeixen; la resta es declara pendent.
+"""Executar l'anàlisi (flux 10.2): la cadena sencera de la Ruta B, amb estat final (JO-1, JO-8).
 
-Passos actuals: fusió d'estacions per seqüència (R2) → màscares a la graella fusionada (R2) →
-QC (R2). N4, segmentació, quantificació i fingerprint encara no són a `main`: surten com a
-passos «pendent» al progrés i a `Session.analisi`, mai com a resultats inventats.
+Ordre dels passos:
 
-S'executa fora del fil gràfic (`ui.workers`); escriu a la sessió i només la `ui` la llegeix
-quan rep `AnalysisFinished`.
+1. ``fusio_<SEQ>``: fusió d'estacions per seqüència (R2).
+2. ``segmentacio``: ``ExpertImportSegmenter`` amb els contorns de la sessió (R2). Va abans del QC
+   perquè el QC fa servir les màscares (truncament) i les referències (talls oblics).
+3. ``qc``: control de qualitat i capacitats (R2).
+4. ``n4``: correcció de biaix (R2, PO-4).
+5. ``intensitat_relativa``: Ĩ (R2, contracte H1).
+6. ``observacions``: mesures per múscul i costat (R3, contracte H2).
+7. ``escales``: grau de Mercuri (R3, contracte H2).
+8. ``fingerprint``: construcció i validació (R4, H3). Si la validació falla, no hi ha informe.
+9. ``signes``: signes publicats sobre el fingerprint (R4).
+10. ``troballes``: troballes «proposada» per a la revisió del metge (R4).
+
+Una peça que encara no és a ``main`` deixa el seu pas, i els que en depenen, com a «pendent»
+(``etapes.py``). Mai es mostra un resultat inventat.
+
+Estat final (``Session.resultat`` i ``AnalysisFinished``):
+
+- ``completa``: tots els passos fets.
+- ``parcial``: cap error a la cadena T1, però algun pas pendent (o un error en una seqüència que
+  no és T1, com una fusió de STIR).
+- ``fallida``: un pas de la cadena ha fallat. Es diu quin i per què.
+- ``no_avaluable``: l'estudi no permet la Ruta B (sense T1, error d'orientació, grau T1 no avaluable).
+
+En cas de ``fallida`` o ``no_avaluable`` no es conserva cap troballa ni fingerprint: ni els d'aquesta
+execució ni els d'una anterior.
+
+S'executa fora del fil gràfic (``ui.workers``); escriu a la sessió i la ``ui`` la llegeix quan
+rep ``AnalysisFinished``. No escriu res al disc.
 """
 from __future__ import annotations
 
+import dataclasses
+import platform
 from collections import defaultdict
-from typing import Callable, Optional
+from importlib import metadata
+from typing import Any, Callable, Optional
+
+import numpy as np
 
 from muscledecode.app.config import Config, ConfigError, load_config
 from muscledecode.app.events import AnalysisFinished, AnalysisProgress, EventBus
 from muscledecode.app.session import AuditEntry, Session
-from muscledecode.processing.preproc import StationFusionError, fuse_stations, mask_to_geometry
+from muscledecode.app.usecases.etapes import Etapes, etapes_de_main
+from muscledecode.domain.grading import REFERENCIES as REF_GRADING, Thresholds
+from muscledecode.domain.knowledge import evaluate_signs, load_default_rules
+from muscledecode.domain.report import findings_from_fingerprint
+from muscledecode.processing.fingerprint import attach_signs, build_fingerprint
+from muscledecode.processing.preproc import StationFusionError, body_mask, fuse_stations
 from muscledecode.processing.qc import run_qc
 from muscledecode.processing.qc.report import DEFAULT_QC_PARAMS
+from muscledecode.processing.quantification.regions import REFERENCIES as REF_QUANT
+from muscledecode.processing.segmentation import SegmentationError
 
 # Seqüències que es fusionen com a imatge ponderada o com a mapa (regla d'or, 5.3)
 WEIGHTED = {"T1", "STIR", "DIXON_W", "DIXON_F", "DIXON_IP", "DIXON_OP"}
 MAPS = {"DIXON_FF", "T2_MAP"}
-PENDING_STEPS = ("n4", "segmentacio", "quantificacio", "fingerprint")
+CADENA = ("segmentacio", "qc", "n4", "intensitat_relativa", "observacions", "escales",
+          "fingerprint", "signes", "troballes")
+ESTATS_FINALS = ("completa", "parcial", "fallida", "no_avaluable")
 FUSION_KEYS = {"z_tol_frac", "spacing_rel_tol", "orient_tol", "duplicate_overlap_frac",
                "motion_threshold_vox", "min_fit_voxels", "max_voxels"}
+REFERENCIES_INTENSITAT = ("greix_subcutani", "fons")      # contracte H1
+VERSIO_MUSCLEDECODE = "0.1.0-dev"
 
 
 class AnalysisError(RuntimeError):
     pass
+
+
+class _Atura(Exception):
+    """Atura la cadena amb un estat final (`fallida` o `no_avaluable`). Ús intern."""
+
+    def __init__(self, estat: str, pas: str, motiu: str) -> None:
+        super().__init__(f"{estat} a {pas}: {motiu}")
+        self.estat, self.pas, self.motiu = estat, pas, motiu
 
 
 def validated_sections(config: Config) -> tuple[dict, dict]:
@@ -40,63 +88,262 @@ def validated_sections(config: Config) -> tuple[dict, dict]:
     return qc, fus
 
 
+def _versions() -> dict[str, str]:
+    """Versions per al bloc `proveniencia` (14.1). Només llegeix metadades instal·lades."""
+    out = {"muscledecode": VERSIO_MUSCLEDECODE, "python": platform.python_version()}
+    for dist in ("numpy", "scipy", "scikit-image", "pydicom", "jsonschema"):
+        try:
+            out[dist] = metadata.version(dist)
+        except metadata.PackageNotFoundError:
+            out[dist] = "no instal·lat"
+    return out
+
+
+def _aplica_exclusions(rel, exclusions):
+    """El GMM ignora els vòxels no finits. Es conserva la geometria i el contorn anatòmic."""
+    if not exclusions:
+        return rel
+    data = rel.data.copy()
+    for mask in exclusions.values():
+        if mask.shape != data.shape or mask.dtype != np.bool_:
+            raise ValueError("màscara d'exclusió de QC incompatible amb la graella T1")
+        data[mask] = np.nan
+    data.flags.writeable = False
+    traca = [*rel.transformacions, f"exclusions_qc({', '.join(sorted(exclusions))})"]
+    return dataclasses.replace(rel, data=data, transformacions=traca)
+
+
 class RunAnalysis:
-    def __init__(self, session: Session, bus: EventBus, config: Optional[Config] = None) -> None:
+    def __init__(self, session: Session, bus: EventBus, config: Optional[Config] = None,
+                 etapes: Optional[Etapes] = None) -> None:
         self.session, self.bus = session, bus
         self.config = config or load_config()
+        self.etapes = etapes if etapes is not None else etapes_de_main()
+        self._progress: Optional[Callable[[AnalysisProgress], None]] = None
+        self._fets = 0
+        self._total = 1
 
-    def _step(self, progress, pas: str, percent: float, estat: str, detall: str = "") -> None:
-        self.session.analisi.append({"pas": pas, "estat": estat, "detall": detall})
-        ev = AnalysisProgress(pas=pas, percent=percent, estat=estat)
-        if progress is not None:
-            progress(ev)
+    # --- progrés ------------------------------------------------------------------------------
+
+    def _step(self, pas: str, estat: str, detall: str = "") -> None:
+        """Registra un pas. Els estats terminals (fet, pendent, error) fan avançar el percentatge."""
+        if estat != "en_curs":
+            self._fets += 1
+            self.session.analisi.append({"pas": pas, "estat": estat, "detall": detall})
+        ev = AnalysisProgress(pas=pas, percent=round(100.0 * self._fets / self._total, 1), estat=estat)
+        if self._progress is not None:
+            self._progress(ev)
         self.bus.publish(ev)
+
+    def _falla(self, pas: str, exc: BaseException) -> _Atura:
+        codi = getattr(exc, "codi", None)
+        motiu = f"{codi}: {exc}" if codi and not str(exc).startswith(str(codi)) else f"{type(exc).__name__}: {exc}"
+        self._step(pas, "error", motiu)
+        return _Atura("fallida", pas, motiu)
+
+    # --- execució -----------------------------------------------------------------------------
 
     def execute(self, progress: Optional[Callable[[AnalysisProgress], None]] = None) -> None:
         s = self.session
         if not s.is_open:
             raise AnalysisError("no hi ha cap estudi obert")
-        qc_params, fus_params = validated_sections(self.config)
-        s.analisi.clear()
-        s.fused.clear()
-        s.derived.clear()
-        s.qc = None
-
+        s.reset_analysis()
+        self._progress = progress
         by_seq: dict[str, list] = defaultdict(list)
         for v in s.volumes.values():
             by_seq[v.series.sequence.value].append(v)
-        todo = [q for q in sorted(by_seq) if q in WEIGHTED | MAPS]
-        for n, seq in enumerate(todo):
+        seqs = [q for q in sorted(by_seq) if q in WEIGHTED | MAPS]
+        self._fets, self._total = 0, len(seqs) + len(CADENA)
+
+        try:
+            try:
+                qc_params, fus_params = validated_sections(self.config)
+            except ConfigError as exc:
+                raise self._falla("configuracio", exc)
+            self._cadena(by_seq, seqs, qc_params, fus_params)
+            pendents = [st["pas"] for st in s.analisi if st["estat"] != "fet"]
+            estat, pas, motiu = ("completa", "", "") if not pendents else (
+                "parcial", pendents[0], f"{len(pendents)} passos sense fer: {', '.join(pendents)}")
+        except _Atura as a:
+            estat, pas, motiu = a.estat, a.pas, a.motiu
+            s.regions.clear()
+            s.findings.clear()
+            s.fingerprint = None
+
+        s.resultat = {"estat": estat, "pas": pas, "motiu": motiu}
+        detall = f"config sha256={self.config.sha256[:12]} estat={estat}" + (f" pas={pas}" if pas else "")
+        s.audit.append(AuditEntry("analisi", detall, usuari=s.usuari))
+        self.bus.publish(AnalysisFinished(ok=estat in ("completa", "parcial"), estat=estat, pas=pas, motiu=motiu))
+
+    def _cadena(self, by_seq: dict[str, list], seqs: list[str], qc_params: dict, fus_params: dict) -> None:
+        s, et = self.session, self.etapes
+
+        # 1 · fusió per seqüència. Una fusió fallida que no és T1 no atura la cadena.
+        for seq in seqs:
             pas = f"fusio_{seq}"
-            self._step(progress, pas, 60.0 * n / max(len(todo), 1), "en_curs")
+            self._step(pas, "en_curs")
             try:
                 fv = fuse_stations(by_seq[seq], weighted=seq in WEIGHTED, **fus_params)
             except StationFusionError as exc:
-                self._step(progress, pas, 60.0 * (n + 1) / len(todo), "error", f"{exc.codi}: {exc}")
+                if seq == "T1":
+                    raise self._falla(pas, exc)
+                self._step(pas, "error", f"{exc.codi}: {exc}")
                 continue
             s.fused[seq] = fv
             s.derived[pas] = fv.volume
-            self._step(progress, pas, 60.0 * (n + 1) / len(todo), "fet",
-                       f"{len(fv.estacions)} estacions, {fv.volume.data.shape[0]} talls")
-
+            self._step(pas, "fet", f"{len(fv.estacions)} estacions, {fv.volume.data.shape[0]} talls")
         base = s.fused.get("T1")
-        if base is not None and s.masks:
-            g, shape = base.volume.geometry, base.volume.data.shape
-            for k in list(s.masks):
-                s.masks[k] = mask_to_geometry(s.masks[k], g, shape)
-            self._step(progress, "mascares_a_graella", 65.0, "fet", f"{len(s.masks)} màscares")
+        if base is None:
+            raise _Atura("no_avaluable", "lectura", "l'estudi no té cap sèrie T1: la Ruta B (cuixa T1) no s'hi pot aplicar")
 
-        self._step(progress, "qc", 70.0, "en_curs")
-        if base is None and s.fused.get("DIXON_FF") is None:
-            self._step(progress, "qc", 80.0, "error", "cap volum fusionat de T1 ni de mapa FF")
+        # 2 · segmentació
+        segmentat = self._segmentacio(base)
+
+        # 3 · QC (amb les màscares i les referències de la segmentació, si n'hi ha)
+        self._step("qc", "en_curs")
+        try:
+            s.qc = run_qc(s.study.series, s.volumes, base, s.masks if segmentat else None,
+                          referencies=s.referencies or None, fused_ff=s.fused.get("DIXON_FF"), params=qc_params)
+        except Exception as exc:  # noqa: BLE001 - qualsevol error del QC atura la cadena amb motiu
+            raise self._falla("qc", exc)
+        if s.qc.error_orientacio:
+            self._step("qc", "error", "error d'orientació")
+            raise _Atura("no_avaluable", "qc", "error d'orientació: el cas s'atura (qc.error_orientacio)")
+        if not s.qc.capacitats.get("grau_t1", False):
+            self._step("qc", "error", "capacitat grau_t1 = no")
+            raise _Atura("no_avaluable", "qc", "el QC no permet graduar en T1 (capacitats.grau_t1 = no)")
+        self._step("qc", "fet", f"{len(s.qc.incidencies)} incidències")
+
+        # 4 · N4 (si no hi és, es mesura sobre el volum fusionat sense corregir i es diu)
+        t1 = base.volume
+        if et.n4_correct is None:
+            self._step("n4", "pendent", "n4_correct encara no és a main (PO-4)")
         else:
-            s.qc = run_qc(s.study.series, s.volumes, base, s.masks if base is not None else None,
-                          fused_ff=s.fused.get("DIXON_FF"), params=qc_params)
-            self._step(progress, "qc", 80.0, "fet", f"{len(s.qc.incidencies)} incidències")
+            self._step("n4", "en_curs")
+            try:
+                t1 = et.n4_correct(base.volume, body_mask(base.volume), **self.config.section("n4"))
+            except Exception as exc:  # noqa: BLE001
+                raise self._falla("n4", exc)
+            s.derived["n4_T1"] = t1
+            self._step("n4", "fet")
 
-        for n, pas in enumerate(PENDING_STEPS):
-            self._step(progress, pas, 80.0 + 20.0 * (n + 1) / len(PENDING_STEPS), "pendent",
-                       "encara no és a main")
-        ok = s.qc is not None
-        s.audit.append(AuditEntry("analisi", f"config sha256={self.config.sha256[:12]} ok={ok}"))
-        self.bus.publish(AnalysisFinished(ok=ok))
+        # 5 · Ĩ (H1)
+        rel = None
+        falten = [k for k in REFERENCIES_INTENSITAT if k not in s.referencies]
+        if et.intensitat_relativa is None:
+            self._step("intensitat_relativa", "pendent", "relative_intensity_t1 encara no és a main (H1, PO-3)")
+        elif not segmentat:
+            self._step("intensitat_relativa", "pendent", "cal la segmentació (referències de greix i fons)")
+        elif falten:
+            self._step("intensitat_relativa", "pendent", f"la segmentació no lliura {falten} (PO-2)")
+        else:
+            self._step("intensitat_relativa", "en_curs")
+            try:
+                rel = et.intensitat_relativa(t1, {k: s.referencies[k] for k in REFERENCIES_INTENSITAT})
+            except Exception as exc:  # noqa: BLE001
+                raise self._falla("intensitat_relativa", exc)
+            s.derived["relativa_T1"] = rel
+            self._step("intensitat_relativa", "fet", "sense N4" if et.n4_correct is None else "amb N4")
+
+        # 6 · observacions per regió (H2)
+        try:
+            params = self.config.section("quantificacio_t1")
+            params.update(self.config.section("quantificacio"))
+            demo = s.sintetic and "focus_min_mm2" not in params
+            if demo:
+                params.update(self.config.section("demo"))
+        except ConfigError as exc:
+            raise self._falla("observacions", exc)
+        if et.observacions_regions is None:
+            self._step("observacions", "pendent", "observacions_regions encara no és a main (H2, JA-2)")
+        elif rel is None:
+            self._step("observacions", "pendent", "cal la imatge relativa Ĩ (H1)")
+        elif "focus_min_mm2" not in params:
+            self._step("observacions", "pendent", "cal quantificacio.focus_min_mm2 a la configuració (Q2)")
+        else:
+            self._step("observacions", "en_curs")
+            try:
+                entrada = _aplica_exclusions(rel, s.qc.mascares_exclusio)
+                per_id = dict(et.observacions_regions(entrada, dict(s.masks), **params))
+            except Exception as exc:  # noqa: BLE001
+                raise self._falla("observacions", exc)
+            s.regions.update(per_id)
+            detall = f"{len(per_id)} regions"
+            if demo:
+                detall += f" (fantoma, focus_min_mm2={params['focus_min_mm2']})"
+            self._step("observacions", "fet", detall)
+
+        # 7 · escales (H2). Sense graus, el fingerprint es fa igual amb les mesures.
+        if not s.regions:
+            self._step("escales", "pendent", "calen les regions mesurades (H2)")
+        elif et.escales_t1 is None:
+            self._step("escales", "pendent", "escales_t1 encara no és a main (H2, JA-3)")
+        else:
+            self._step("escales", "en_curs")
+            try:
+                llindars = Thresholds.des_de_config(self.config.section("grading"))
+                for rid, obs in list(s.regions.items()):
+                    s.regions[rid] = dataclasses.replace(obs, escales=dict(et.escales_t1(obs.mesures, llindars)))
+            except Exception as exc:  # noqa: BLE001
+                raise self._falla("escales", exc)
+            self._step("escales", "fet", f"{len(s.regions)} regions processades")
+
+        # 8–10 · fingerprint, signes i troballes (H3)
+        self._final(base)
+
+    def _segmentacio(self, base: Any) -> bool:
+        """Importa els contorns de la sessió a la graella del T1 fusionat. Retorna si s'ha fet."""
+        s, seg = self.session, self.etapes.segmentador
+        if seg is None:
+            self._step("segmentacio", "pendent", "no hi ha cap segmentador disponible")
+            return False
+        context: dict[str, Any] = {"anotacions": dict(s.anotacions)}
+        if s.referencies_expertes:
+            context["referencies"] = dict(s.referencies_expertes)
+            context["geometria_referencies"] = s.geometria_referencies
+        self._step("segmentacio", "en_curs")
+        try:
+            res = seg.segment(base.volume, context)
+        except SegmentationError as exc:
+            if exc.codi == "SENSE_ANOTACIONS":
+                self._step("segmentacio", "pendent", "sense contorns experts; el segmentador automàtic és PO-5")
+                return False
+            raise self._falla("segmentacio", exc)
+        except Exception as exc:  # noqa: BLE001
+            raise self._falla("segmentacio", exc)
+        s.masks.clear()
+        s.masks.update(res.masks)
+        s.referencies.update(res.referencies)
+        refs = ", ".join(sorted(res.referencies)) or "cap"
+        self._step("segmentacio", "fet", f"{len(res.masks)} màscares; referències: {refs}")
+        return True
+
+    def _final(self, base: Any) -> None:
+        s = self.session
+        if not s.regions:
+            for pas in ("fingerprint", "signes", "troballes"):
+                self._step(pas, "pendent", "calen les regions mesurades (H2)")
+            return
+        self._step("fingerprint", "en_curs")
+        try:
+            fp = build_fingerprint(s.study, list(s.study.series), base, s.qc, list(s.regions.values()), None,
+                                   self.config.sha256, _versions(), referencies={**REF_QUANT, **REF_GRADING})
+        except Exception as exc:  # noqa: BLE001 - inclou FingerprintValidationError: falla en tancat
+            raise self._falla("fingerprint", exc)
+        self._step("fingerprint", "fet", f"{len(fp.get('regions', []))} regions validades")
+
+        self._step("signes", "en_curs")
+        try:
+            fp = attach_signs(fp, evaluate_signs(fp, load_default_rules()))
+        except Exception as exc:  # noqa: BLE001
+            raise self._falla("signes", exc)
+        self._step("signes", "fet", f"{len(fp.get('signes', []))} signes avaluats")
+
+        self._step("troballes", "en_curs")
+        try:
+            troballes = findings_from_fingerprint(fp)
+        except Exception as exc:  # noqa: BLE001
+            raise self._falla("troballes", exc)
+        s.fingerprint = fp
+        s.findings.update({f.id: f for f in troballes})
+        self._step("troballes", "fet", f"{len(troballes)} troballes proposades")

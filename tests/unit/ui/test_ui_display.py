@@ -66,3 +66,49 @@ def test_auto_levels_and_same_grid():
     lo, hi = auto_levels(np.arange(1000.0))
     assert 5 < lo < 15 and 990 < hi < 999
     assert same_grid(RAS, (2, 3, 4), RAS + 1e-6, (2, 3, 4)) and not same_grid(RAS, (2, 3, 4), RAS, (2, 3, 5))
+
+
+# --- Empremta (JO-5) -------------------------------------------------------------------------------
+from muscledecode.ui.widgets.display import fingerprint_rows  # noqa: E402
+
+
+def _reg(rid, grau=None, fraccio=None, expert=None, no_aval=None, tall=7):
+    est, mus, lat = rid.split(".")
+    r = {"id_regio": rid, "estacio": est, "muscul": mus, "lateralitat": lat, "mesures": {}, "escales": {},
+         "escales_expert": {}, "evidencia_visual": [{"id_regio": rid, "tall_index": tall}]}
+    if fraccio is not None:
+        r["mesures"]["fraccio_area_greix_t1"] = {"estat": "avaluable", "valor": fraccio, "unitat": "%"}
+    if grau is not None:
+        r["escales"]["mercuri_intern_0_5"] = {"estat": "avaluable", "valor": grau}
+    if expert is not None:
+        r["escales_expert"]["mercuri_intern_0_5"] = {"estat": "avaluable", "valor": expert, "origen": "expert"}
+    if no_aval is not None:
+        r["mesures"]["fraccio_area_greix_t1"] = {"estat": "no_avaluable", "motiu_codi": no_aval, "motiu": "massa petit"}
+    return r
+
+
+def test_fingerprint_rows_keep_zero_not_evaluable_and_missing_apart():
+    fp = {"regions": [_reg("cuixa.sartori.D", grau=0, fraccio=2.0), _reg("cuixa.sartori.E", no_aval="AREA_INSUFICIENT"),
+                      _reg("cuixa.semitendinos.D", expert=4, tall=24)]}
+    rows = {r.muscul: r for r in fingerprint_rows(fp)}
+    sart, st = rows["sartori"], rows["semitendinos"]
+    assert (sart.d.text, sart.d.estat, sart.d.grau) == ("0 · 2 %", "avaluable", 0)        # un 0 és un 0
+    assert (sart.e.text, sart.e.estat, sart.e.grau) == ("n/a", "no_avaluable", None)
+    assert "AREA_INSUFICIENT" in sart.e.detall
+    assert (st.d.text, st.d.tall_index) == ("4 (expert)", 24)
+    assert (st.e.text, st.e.estat) == ("—", "sense_dada")                                 # costat no mesurat
+
+
+def test_fingerprint_shows_unavailable_grade_or_range_alongside_measured_fraction():
+    d = _reg("cuixa.sartori.D", fraccio=65.0)
+    d["escales"]["mercuri_intern_0_5"] = {"estat": "no_avaluable", "motiu_codi": "LLINDAR_NO_CALIBRAT"}
+    e = _reg("cuixa.sartori.E", grau="4–5", fraccio=65.0)
+    row, = fingerprint_rows({"regions": [d, e]})
+    assert row.d.text == "n/a · 65 %" and "LLINDAR_NO_CALIBRAT" in row.d.detall
+    assert row.e.text == "4–5 · 65 %" and row.e.grau is None
+
+
+def test_fingerprint_rows_follow_the_anatomical_order_and_handle_no_fingerprint():
+    fp = {"regions": [_reg("cama.soli.D", grau=1), _reg("cuixa.sartori.D", grau=2)]}
+    assert [(r.estacio, r.muscul) for r in fingerprint_rows(fp)] == [("cuixa", "sartori"), ("cama", "soli")]
+    assert fingerprint_rows(None) == [] and fingerprint_rows({"regions": []}) == []

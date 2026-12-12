@@ -11,6 +11,7 @@ from PySide6.QtCore import QObject, Signal
 
 from muscledecode.app import (
     AnalysisProgress,
+    AnalyzeExpertAnnotations,
     CloseStudy,
     Config,
     EventBus,
@@ -20,7 +21,7 @@ from muscledecode.app import (
 )
 from muscledecode.ui.views.review import ReviewView
 from muscledecode.ui.views.study_list import StudyListView
-from muscledecode.ui.widgets.display import same_grid
+from muscledecode.ui.widgets.display import fingerprint_rows, same_grid
 from muscledecode.ui.workers.pool import WorkerPool
 
 
@@ -47,7 +48,21 @@ class ReviewPresenter(QObject):
         study_list.openRequested.connect(self.open_study)
         review.volume_combo.currentIndexChanged.connect(self._show_selected)
         review.analyze_button.clicked.connect(self.analyze)
+        review.expert_button.clicked.connect(self._ask_expert_file)
         review.close_button.clicked.connect(self.close_study)
+        review.fingerprint.sliceRequested.connect(self._show_evidence)
+
+    def _show_evidence(self, tall: int) -> None:
+        if self.busy or not self.session.fingerprint:
+            return
+        if self.session.fingerprint["proveniencia"]["ruta"] == "B":
+            self.review.volume_combo.setCurrentText("fusio_T1")
+        vol = self._volume(self.review.volume_combo.currentText())
+        if vol is None or not 0 <= tall < vol.data.shape[0]:
+            self.statusChanged.emit(f"El tall {tall} no és al volum seleccionat")
+            return
+        self.review.viewer.set_slice(tall)
+        self.review.tabs.setCurrentIndex(0)
 
     # --- accions -----------------------------------------------------------------------------
     def _set_busy(self, busy: bool) -> None:
@@ -72,6 +87,23 @@ class ReviewPresenter(QObject):
         self.progressChanged.emit(0)
         self.pool.submit(lambda: RunAnalysis(self.session, self.bus, self.config).execute(),
                          lambda _: self._on_analyzed(), self._on_error)
+
+    def load_expert_grades(self, path) -> None:
+        """Ruta C (JO-6): llegeix (només lectura) un CSV de graus experts i en fa l'empremta."""
+        if self.busy or not self.session.is_open:
+            return
+        self._set_busy(True)
+        self.progressChanged.emit(0)
+
+        def job():
+            AnalyzeExpertAnnotations(self.session, self.bus, self.config).execute_file(path)
+        self.pool.submit(job, lambda _: self._on_analyzed(), self._on_error)
+
+    def _ask_expert_file(self) -> None:
+        from PySide6.QtWidgets import QFileDialog
+        path, _ = QFileDialog.getOpenFileName(self.review, "Graus experts (CSV)", "", "CSV (*.csv *.txt)")
+        if path:
+            self.load_expert_grades(path)
 
     def close_study(self) -> None:
         if self.busy:
@@ -130,7 +162,9 @@ class ReviewPresenter(QObject):
     def _on_analyzed(self) -> None:
         s = self.session
         self._fill_volumes(select="fusio_T1")
-        lines = ["Passos de l'anàlisi:"]
+        r = s.resultat or {}
+        lines = [f"Resultat de l'anàlisi: {r.get('estat', '—')}" + (f" ({r['pas']}: {r['motiu']})" if r.get("pas") else ""),
+                 f"Troballes proposades: {len(s.findings)}", "", "Passos de l'anàlisi:"]
         lines += [f"  {st['pas']}: {st['estat']}" + (f" — {st['detall']}" if st["detall"] else "")
                   for st in s.analisi if st["estat"] != "en_curs"]
         if s.qc is not None:
@@ -140,8 +174,12 @@ class ReviewPresenter(QObject):
             lines += [f"  {i['tipus']} ({i['abast']}): {i['efecte']}" for i in s.qc.incidencies] or ["  cap"]
             lines += [f"No avaluat: {k}" for k in s.qc.no_avaluat]
         self.review.qc_text.setPlainText("\n".join(lines))
+        files = fingerprint_rows(s.fingerprint)
+        resum = (f"Empremta ({'Ruta C · graus experts' if (s.fingerprint or {}).get('proveniencia', {}).get('ruta') == 'C' else 'Ruta B · Motor 1'}): "
+                 f"{len(files)} músculs · resultat {r.get('estat', '—')}") if files else ""
+        self.review.fingerprint.set_rows(files, resum)
         self._set_busy(False)
-        self.statusChanged.emit("Anàlisi acabada")
+        self.statusChanged.emit(f"Anàlisi: {r.get('estat', 'acabada')}")
 
     def _on_error(self, codi: str, missatge: str) -> None:
         if not self.session.is_open:

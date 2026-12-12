@@ -34,3 +34,10 @@ quantificacio_t1:
   abast: conjunt                          # PROPOSTA D1
   ancorar_greix: true                     # PROPOSTA D1
   variancia_comuna: true                   # PROPOSTA D1
+
+# Exclusiu del fantoma. Fora de la demo cal configurar quantificacio.focus_min_mm2 (Q2).
+demo:
+  focus_min_mm2: 0.0                       # Sense filtre d'àrea per a les proves sintètiques
+
+grading:
+  politica_no_calibrat: no_avaluable       # PROPOSTA D4 pendent d'acord de l'equip

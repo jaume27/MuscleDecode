@@ -4,7 +4,8 @@ Serveix per a la demo i per provar `app` i `ui` sense cap fitxer: el fantoma es 
 estacions que se solapen (com un estudi real per blocs), cada una amb el seu guany, i es lliura
 igual que `read_study`: volums RAS+ canònics, `float32`, de només lectura, amb pseudònims.
 Les màscares de veritat del fantoma es lliuren com a anotacions (`font="expert"`, P8 de la guia
-de provisionals): no són segmentació automàtica.
+de provisionals): no són segmentació automàtica. Les referències de veritat (greix subcutani, fons,
+fèmur, cos) es lliuren com a `referencies`, amb la seva geometria.
 
 Import tardà de `tools.synthetic` (R3): només quan es demana un estudi sintètic. El codi de
 producció per a dades reals no hi depèn.
@@ -49,7 +50,7 @@ def read_synthetic(ref: SyntheticStudyRef) -> StudyReadResult:
     from tools.synthetic.phantom import default_thigh_muscles
 
     _check(ref.estacions, ref.nz)
-    img, masks, _truth = make_phantom(
+    img, masks, truth = make_phantom(
         seed=ref.seed, shape=(ref.nz, 128, 224), sigma_soroll=0.02,
         muscles=default_thigh_muscles(talls=(1, ref.nz - 1)),   # C10: músculs que no toquen les vores en z
     )
@@ -73,4 +74,7 @@ def read_synthetic(ref: SyntheticStudyRef) -> StudyReadResult:
         volumes[uid] = ImageVolume(data=data, geometry=geom, series=info, es_original=True)
         series.append(info)
     study = Study(id_pseudonim=ref.id_pseudonim, edat_anys=None, series=series)
-    return StudyReadResult(study=study, volumes=volumes, anotacions=dict(masks))
+    # Les referències de veritat del fantoma (greix subcutani, fons, fèmur…) fan de referències
+    # expertes: la segmentació les porta a la graella del volum (PO-2) i les fa servir Ĩ (H1).
+    return StudyReadResult(study=study, volumes=volumes, anotacions=dict(masks),
+                           referencies=dict(truth["referencies"]), geometria_referencies=img.geometry)

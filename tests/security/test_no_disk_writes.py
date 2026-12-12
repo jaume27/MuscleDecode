@@ -178,6 +178,8 @@ assert session.qc is not None and session.derived["fusio_T1"].data.shape[0] == 1
 OpenStudy(session, bus).execute(synthetic_ref())      # estudi sintètic en memòria, amb màscares
 RunAnalysis(session, bus, CONFIG).execute()
 assert len(session.masks) == 16 and session.qc is not None
+assert session.resultat["estat"] == "completa", session.resultat
+assert session.fingerprint and session.findings
 CloseStudy(session, bus).execute()
 assert not session.is_open and not session.volumes and not session.masks
 print("OK app")

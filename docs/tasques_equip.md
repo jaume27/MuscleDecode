@@ -136,12 +136,18 @@ Això resol P6/C4: el fingerprint rep `RegionObservation` i no `ResultatGreixT1`
 
 ```python
 # Ruta B. A la sessió, fused és un diccionari. Cal passar el volum T1 fusionat.
+from muscledecode.processing.quantification.regions import REFERENCIES as REF_QUANT
+from muscledecode.domain.grading import REFERENCIES as REF_GRADING, Thresholds
+
+llindars = Thresholds.des_de_config(config.section("grading"))
+opcions_gmm = config.section("quantificacio_t1")
 per_id = observacions_regions(rel, masks, focus_min_mm2=focus_min_mm2, **opcions_gmm)
 regions = [
     dataclasses.replace(obs, escales=escales_t1(obs.mesures, llindars))
     for obs in per_id.values()
 ]
-fp = build_fingerprint(study, series, session.fused["T1"], qc, regions, None, config.sha256, versions)
+fp = build_fingerprint(study, series, session.fused["T1"], qc, regions, None, config.sha256, versions,
+                       referencies={**REF_QUANT, **REF_GRADING})
 fp = attach_signs(fp, evaluate_signs(fp, load_default_rules()))
 findings = findings_from_fingerprint(fp)             # + suggestions si el Motor 2 està aprovat
 report = build_report(fp, findings_revisades)          # només sense pendents
@@ -297,21 +303,21 @@ Marqueu cada casella quan la PR sigui a `main`.
 - [ ] Esquema oficial de [PS] (JR-6)
 - [x] Signes (trefoil)
 - [ ] Contractes H1–H3 verificats (JR-9)
-- [ ] Estats finals i errors visibles (JO-8)
-- [ ] `RunAnalysis` de punta a punta (JO-1)
+- [x] Estats finals i errors visibles (JO-8)
+- [x] `RunAnalysis` de punta a punta amb el fantoma (JO-1)
 
 **Revisió i informe**
 - [x] Màquina d'estats i auditoria (domini)
 - [x] Informe traçable, text i HTML (domini)
 - [ ] Casos d'ús clínics (JR-4)
 - [ ] Revisió a la UI (JO-2)
-- [ ] Vista del fingerprint (JO-5)
+- [x] Vista del fingerprint (JO-5)
 - [ ] Format de l'informe acordat (JR-7)
 - [ ] Vista en memòria i exportació només quan estigui autoritzada (JO-4)
 
 **Ruta C i Motor 2**
 - [x] Fingerprint a partir d'anotacions (`build_fingerprint_expert`)
-- [ ] Lectura de les anotacions expertes (JO-6, Q9)
+- [ ] Lectura de les anotacions expertes (JO-6, Q9) — bloc 1 fet amb format provisional; falta el format acordat (Q9)
 - [x] Scoring del Motor 2 amb abstenció (codi)
 - [ ] Base de coneixement i aprovació del mentor (JR-5)
 
@@ -320,7 +326,7 @@ Marqueu cada casella quan la PR sigui a `main`.
 - [ ] `pyproject`, dependències, CI Linux + Windows, README (JR-1)
 - [ ] Netejar els provisionals del `model` (JA-5)
 - [ ] Taula d'errors sobre fantomes (JA-8)
-- [ ] Anàlisi completa des de l'aplicació (EQ-6)
+- [x] Anàlisi completa i fallada controlada des de l'aplicació (EQ-6, [resultats](r1_app.md))
 - [ ] Instal·lació i assaig sense xarxa (EQ-7)
 - [ ] Demo amb 3 estudis sintètics (EQ-3)
 - [ ] Presentació només amb imatges sintètiques (EQ-4)
