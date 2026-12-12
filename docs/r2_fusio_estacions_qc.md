@@ -205,7 +205,6 @@ python -m pytest tests -q
 - **Talls oblics:** l'eix es fa amb un centroide per tall (8,4 mm entre talls), i cal que la segmentació lliuri `femur`/`tibia`. La **reformatació** perpendicular a l'os no està implementada: només es marca.
 - **Comprovacions de [PS 2.5] no implementades** (llistades a `no_avaluat`): buits de material, biaix N4 > 30 % i regió anatòmica per bloc.
 - **Intercanvi greix–aigua:** es marca la zona. Quins músculs queden «afectats» no està definit.
-- **R2 està apilada sobre `r3/synthetic-phantom`**, que encara no és a `main`. Quan R3 es fusioni, cal fer `git pull --rebase origin main`.
 
 ### Rendiment (mesurat, només CPU, macOS, Python 3.12, NumPy 2.5)
 

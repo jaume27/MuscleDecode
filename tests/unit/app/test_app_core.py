@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import hashlib
-import subprocess
 import sys
 from pathlib import Path
 
@@ -23,6 +22,7 @@ from muscledecode.app import (
     load_config,
 )
 from muscledecode.app.config import DEFAULT_CONFIG_PATH
+from tools.subproces_net import executa_python_net
 from muscledecode.app.usecases.run_analysis import PENDING_STEPS, AnalysisError, validated_sections
 from muscledecode.io import StudyReadError, StudyRef, synthetic_ref
 from muscledecode.processing.qc.report import DEFAULT_QC_PARAMS
@@ -38,7 +38,7 @@ class Recorder:
 
 
 @pytest.fixture
-def app():
+def app_ctx():   # no es diu «app»: el connector pytest-flask (si està instal·lat) en segresta el nom
     s, b = Session(), EventBus()
     rec = Recorder(b, StudyOpened, StudyClosed, AnalysisProgress, AnalysisFinished)
     return s, b, rec
@@ -46,8 +46,8 @@ def app():
 
 # --- sessió i esdeveniments ----------------------------------------------------------------------
 
-def test_session_clear_empties_containers_in_place(app):
-    s, b, _ = app
+def test_session_clear_empties_containers_in_place(app_ctx):
+    s, b, _ = app_ctx
     OpenStudy(s, b).execute(synthetic_ref())
     vols, masks = s.volumes, s.masks          # referències que podria guardar una vista
     assert vols and masks and s.is_open
@@ -102,32 +102,32 @@ def test_unknown_config_key_is_refused(tmp_path):
 
 # --- obrir i tancar --------------------------------------------------------------------------------
 
-def test_open_synthetic_study_fills_session_and_publishes(app):
-    s, b, rec = app
+def test_open_synthetic_study_fills_session_and_publishes(app_ctx):
+    s, b, rec = app_ctx
     OpenStudy(s, b).execute(synthetic_ref())
     assert s.study.id_pseudonim == "sintetic_00" and list(s.volumes) == ["serie_01", "serie_02"]
     assert len(s.masks) == 16 and all(not np.asarray(v.data).flags.writeable for v in s.volumes.values())
     assert rec.events == [StudyOpened("sintetic_00", 2)]
 
 
-def test_opening_a_second_study_closes_the_first(app):
-    s, b, rec = app
+def test_opening_a_second_study_closes_the_first(app_ctx):
+    s, b, rec = app_ctx
     OpenStudy(s, b).execute(synthetic_ref(seed=0))
     OpenStudy(s, b).execute(synthetic_ref(seed=1))
     assert [type(e).__name__ for e in rec.events] == ["StudyOpened", "StudyClosed", "StudyOpened"]
     assert s.study.id_pseudonim == "sintetic_01" and len(s.audit) == 1
 
 
-def test_failed_open_leaves_session_empty(app, tmp_path):
-    s, b, _ = app
+def test_failed_open_leaves_session_empty(app_ctx, tmp_path):
+    s, b, _ = app_ctx
     OpenStudy(s, b).execute(synthetic_ref())
     with pytest.raises(StudyReadError):
         OpenStudy(s, b).execute(StudyRef("x", tmp_path / "no_existeix"))
     assert not s.is_open and not s.volumes and not s.masks
 
 
-def test_close_study_empties_and_only_publishes_if_open(app):
-    s, b, rec = app
+def test_close_study_empties_and_only_publishes_if_open(app_ctx):
+    s, b, rec = app_ctx
     CloseStudy(s, b).execute()
     assert rec.events == []
     OpenStudy(s, b).execute(synthetic_ref())
@@ -137,8 +137,8 @@ def test_close_study_empties_and_only_publishes_if_open(app):
 
 # --- anàlisi -------------------------------------------------------------------------------------
 
-def test_run_analysis_on_synthetic_study(app):
-    s, b, rec = app
+def test_run_analysis_on_synthetic_study(app_ctx):
+    s, b, rec = app_ctx
     OpenStudy(s, b).execute(synthetic_ref())
     originals = {k: np.asarray(v.data).copy() for k, v in s.volumes.items()}
     seen = []
@@ -156,13 +156,13 @@ def test_run_analysis_on_synthetic_study(app):
         np.testing.assert_array_equal(np.asarray(v.data), originals[k])
 
 
-def test_analysis_without_study_is_refused(app):
-    s, b, _ = app
+def test_analysis_without_study_is_refused(app_ctx):
+    s, b, _ = app_ctx
     with pytest.raises(AnalysisError):
         RunAnalysis(s, b).execute()
 
 
-def test_z_restart_study_reports_error_without_crashing(app, tmp_path):
+def test_z_restart_study_reports_error_without_crashing(app_ctx, tmp_path):
     pytest.importorskip("pydicom")
     sys.path.insert(0, str(ARREL / "tests" / "unit" / "io"))
     from dicom_factory import SeriesSpec, phantom_uint16, write_series
@@ -171,7 +171,7 @@ def test_z_restart_study_reports_error_without_crashing(app, tmp_path):
     ph = phantom_uint16(img)
     write_series(tmp_path / "cas" / "b1", SeriesSpec(data=ph[:6], step_mm=-8.4), seed=1)
     write_series(tmp_path / "cas" / "b2", SeriesSpec(data=ph[6:], step_mm=-8.4, pixel_spacing=(0.6, 0.6)), seed=2)
-    s, b, rec = app
+    s, b, rec = app_ctx
     OpenStudy(s, b).execute(StudyRef("estudi_01", tmp_path / "cas"))
     RunAnalysis(s, b).execute()
     fusio = next(st for st in s.analisi if st["pas"] == "fusio_T1" and st["estat"] == "error")
@@ -182,6 +182,6 @@ def test_z_restart_study_reports_error_without_crashing(app, tmp_path):
 def test_app_does_not_import_qt():
     code = ("import sys; sys.path.insert(0, %r); import muscledecode.app, muscledecode.io;"
             "print([m for m in sys.modules if m.startswith(('PySide', 'PyQt', 'pyqtgraph'))])") % str(ARREL)
-    out = subprocess.run([sys.executable, "-I", "-B", "-c", code], capture_output=True, text=True, timeout=120)
+    out = executa_python_net(code, timeout=120)   # mateixos camins que pytest (C17)
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip() == "[]"

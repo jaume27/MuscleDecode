@@ -1,7 +1,5 @@
 """Ajudes per als tests de R2 a partir del fantoma de R3 (`tools/synthetic`).
 
-- Tipus: els de `muscledecode.model.types` (R4), sense tornada a la còpia provisional: si hi falta
-  un nom, els tests han de fallar (punt C1 de `docs/provisionals_i_compatibilitat.md`).
 - Estacions: es generen tallant **un sol fantoma llarg** en blocs. Totes les estacions mostregen la
   mateixa anatomia (`veritat["senyal_ideal"]`), i cada bloc rep el seu guany, biaix, moviment i soroll
   Rician independents. Així la veritat del volum fusionat és coneguda vòxel a vòxel.

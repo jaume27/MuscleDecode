@@ -23,6 +23,8 @@ from typing import Optional
 
 import pytest
 
+from tools.subproces_net import entorn_minim, prefaci_camins
+
 ARREL = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ARREL / "tests" / "unit" / "io"))
 
@@ -75,8 +77,7 @@ def run_guarded(body: str, *, study: Path, home: Path, allowed_dir: Optional[Pat
     """Executa `body` en un procés net: primer els imports, després el hook, després `body`."""
     allowed = None if allowed_dir is None else os.path.realpath(allowed_dir)
     code = "\n".join([
-        "import sys",
-        f"sys.path.insert(0, {str(ARREL)!r})",
+        prefaci_camins((str(ARREL),)),          # mateixos camins que pytest (C17)
         "import numpy as np",
         "import pydicom, pydicom.pixels",
         "from muscledecode.io import list_studies, read_study",
@@ -100,6 +101,10 @@ def run_guarded(body: str, *, study: Path, home: Path, allowed_dir: Optional[Pat
         "PYTHONNOUSERSITE": "1",
         **(extra_env or {}),
     }
+    env = entorn_minim(env)                     # SYSTEMROOT i companyia a Windows (C17)
+    if os.name == "nt":                         # a Windows les caches i temporals van per aquí
+        env.setdefault("TEMP", str(home / "tmp"))
+        env.setdefault("TMP", str(home / "tmp"))
     return subprocess.run([sys.executable, "-I", "-B", "-c", code], cwd=home, capture_output=True,
                           text=True, env=env, timeout=600)
 

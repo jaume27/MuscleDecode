@@ -324,3 +324,31 @@ def test_conjunt_sense_cap_mascara_avaluable():
 def test_tots_amb_diccionari_buit():
     rel, _ = cas_simple()
     assert fat_t1_tots(rel, {}, focus_min_mm2=0.0, **RECOMANADA) == {}
+
+
+def test_ajust_amb_abast_muscul_dona_error():
+    rel, mk = cas_simple()
+    aj = ajusta_gmm_t1(np.asarray(rel.data)[mk.data], abast="conjunt")
+    with pytest.raises(ValueError, match="abast='conjunt'"):
+        fat_t1(rel, mk, focus_min_mm2=0.0, ajust=aj)
+
+
+def test_focus_min_bool_dona_error():
+    rel, mk = cas_simple()
+    with pytest.raises(ValueError):
+        fat_t1(rel, mk, focus_min_mm2=True)
+
+
+def test_parametres_de_cada_mesura_son_independents():
+    rel, mk = cas_simple()
+    r = fat_t1(rel, mk, focus_min_mm2=0.0)
+    r.mesures["n_focus"].parametres["prova"] = 1
+    assert "prova" not in r.mesures["focus_max_mm2"].parametres
+    assert "prova" not in r.mesures["fraccio_area_greix_t1"].parametres
+
+
+def test_ajust_conjunt_gran_fa_servir_histograma():
+    rel, masks, _ = fantoma_rel(seed=0, sigma=0.05, shape=(26, 128, 224))
+    r = fat_t1_tots(rel, masks, focus_min_mm2=0.0, **RECOMANADA)
+    aj = next(iter(r.values())).ajust
+    assert aj.gmm.n > 50_000 and aj.gmm.n_bins == 4096

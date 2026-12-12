@@ -75,13 +75,13 @@ def test_no_crea_fitxers_al_directori_de_treball(tmp_path, monkeypatch):
     assert list(tmp_path.iterdir()) == []
 
 
-def test_codi_de_produccio_no_importa_eines_de_proves_excepte_el_stub_provisional():
-    """La capa `processing` només pot tocar `tools/` per al stub provisional dels tipus (_types.py)."""
+def test_codi_de_produccio_no_importa_eines_de_proves_excepte_els_tipus_provisionals():
+    """La capa `processing` només pot tocar `tools/` per als tipus provisionals (_types.py, guia P2)."""
     carpeta = ARREL / "muscledecode" / "processing" / "quantification"
     for f in carpeta.glob("*.py"):
         text = f.read_text(encoding="utf-8")
         if f.name == "_types.py":
-            assert "tools.synthetic._model_stub" in text
+            assert "tools.synthetic.tipus" in text and "_model_stub" not in text
             continue
         assert "tools." not in text.replace("tools/", ""), f.name
 

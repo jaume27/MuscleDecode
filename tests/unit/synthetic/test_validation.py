@@ -104,6 +104,9 @@ def test_muscul_massa_petit_per_a_la_resolucio():
     dict(talls=(0, 1.5)),
     dict(talls=(0,)),
     dict(talls=(True, 2)),
+    dict(talls=(None, 2)),
+    dict(talls=("a", 2)),
+    dict(talls=5),
 ], ids=lambda kw: ",".join(f"{k}={v}" for k, v in kw.items()))
 def test_phantom_muscle_invalid(kw):
     base = dict(muscle=ID, centre_mm=(60.0, 0.0), semieixos_mm=(4.0, 4.0), fraccio_greix=0.2)

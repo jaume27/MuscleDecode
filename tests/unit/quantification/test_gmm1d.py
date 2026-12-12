@@ -136,3 +136,41 @@ def test_entrades_invalides(kw):
 
 def test_tipus_retornat():
     assert isinstance(ajusta_gmm1d(dues_gaussianes(n=200), 2), Gmm1D)
+
+
+# ------------------------------------------------------------------ mode histograma (rendiment)
+def test_histograma_coincideix_amb_l_em_exacte():
+    x = dues_gaussianes(n=120_000, sd=(0.05, 0.08), seed=5)
+    exacte = ajusta_gmm1d(x, 2, n_exacte=10 ** 9)
+    hist = ajusta_gmm1d(x, 2)
+    assert exacte.n_bins is None and hist.n_bins == 4096
+    np.testing.assert_allclose(hist.mitjanes, exacte.mitjanes, atol=1e-3)
+    np.testing.assert_allclose(hist.desviacions, exacte.desviacions, rtol=1e-2)
+    np.testing.assert_allclose(hist.pesos, exacte.pesos, atol=1e-3)
+    assert hist.n == exacte.n == x.size
+    assert hist.log_versemblanca == pytest.approx(exacte.log_versemblanca, rel=1e-4)
+
+
+def test_histograma_amb_mitjana_fixa_i_variancia_comuna():
+    x = dues_gaussianes(n=100_000, mu=(0.3, 1.0), seed=6)
+    g = ajusta_gmm1d(x, 2, mitjanes_fixes=[None, 1.0], variancia_comuna=True)
+    assert g.n_bins == 4096 and g.mitjanes[1] == 1.0 and g.desviacions[0] == g.desviacions[1]
+    assert g.mitjanes[0] == pytest.approx(0.3, abs=0.01)
+
+
+def test_histograma_bic_continua_triant_be():
+    uni = np.random.default_rng(7).normal(0.5, 0.1, 200_000)
+    assert ajusta_gmm1d(uni, 1).bic < ajusta_gmm1d(uni, 2).bic
+    bi = dues_gaussianes(n=200_000, seed=8)
+    assert ajusta_gmm1d(bi, 2).bic < ajusta_gmm1d(bi, 1).bic
+
+
+def test_pocs_valors_fan_em_exacte():
+    assert ajusta_gmm1d(dues_gaussianes(n=1000), 2).n_bins is None
+
+
+@pytest.mark.parametrize("kw", [dict(n_bins=8), dict(n_bins=100.5), dict(n_exacte=0), dict(k=True)])
+def test_parametres_de_rendiment_invalids(kw):
+    kw = {"k": 2, **kw}
+    with pytest.raises(ValueError):
+        ajusta_gmm1d(dues_gaussianes(n=500), **kw)
