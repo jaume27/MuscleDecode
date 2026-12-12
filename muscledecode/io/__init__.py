@@ -4,6 +4,8 @@
 """
 from muscledecode.io.anonymity import safe_header
 from muscledecode.io.dicom.sequence import classify_sequence
+from muscledecode.io.sources.dicom_folder import open_any
+from muscledecode.io.sources.synthetic import SyntheticStudyRef, synthetic_ref
 from muscledecode.io.study import (
     ReadIncidence,
     StudyReadError,
@@ -19,9 +21,12 @@ __all__ = [
     "StudyReadError",
     "StudyReadResult",
     "StudyRef",
+    "SyntheticStudyRef",
     "classify_sequence",
     "list_studies",
+    "open_any",
     "read_study",
     "read_study_detailed",
     "safe_header",
+    "synthetic_ref",
 ]

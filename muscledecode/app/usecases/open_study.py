@@ -1,0 +1,31 @@
+"""Obrir un estudi (flux 10.1): llegir en memòria i omplir la sessió."""
+from __future__ import annotations
+
+from typing import Callable
+
+from muscledecode.app.events import EventBus, StudyOpened
+from muscledecode.app.session import AuditEntry, Session
+from muscledecode.app.usecases.close_study import CloseStudy
+from muscledecode.io import StudyReadResult, StudyRef, open_any
+
+
+class OpenStudy:
+    def __init__(self, session: Session, bus: EventBus,
+                 reader: Callable[[StudyRef], StudyReadResult] = open_any) -> None:
+        self.session, self.bus, self.reader = session, bus, reader
+
+    def execute(self, ref: StudyRef) -> None:
+        """Si ja hi havia un estudi obert, es tanca abans (mai dos estudis a la sessió).
+
+        Si la lectura falla (`StudyReadError`), l'error es propaga i la sessió queda buida.
+        """
+        CloseStudy(self.session, self.bus).execute()
+        res = self.reader(ref)
+        s = self.session
+        s.study = res.study
+        s.volumes.update(res.volumes)
+        s.masks.update(res.anotacions)
+        s.incidencies_lectura.extend(res.incidencies)
+        s.series_repetides.extend(res.series_repetides)
+        s.audit.append(AuditEntry("obrir_estudi", f"{res.study.id_pseudonim}: {len(res.volumes)} sèries"))
+        self.bus.publish(StudyOpened(res.study.id_pseudonim, len(res.volumes)))

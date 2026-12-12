@@ -72,6 +72,7 @@ class StudyReadResult:
     series_repetides: list[tuple[str, str]] = field(default_factory=list)
     fitxers_llegits: int = 0
     fitxers_ignorats: int = 0                    # no DICOM, DICOMDIR, informes…
+    anotacions: dict[str, Any] = field(default_factory=dict)   # id_regio → MuscleMask (només fonts sintètiques/expertes)
 
 
 # ---------------------------------------------------------------------------------------------
