@@ -6,7 +6,8 @@
 - ``masks``: una ``MuscleMask`` per ``id_regio``, a la **graella del volum segmentat**;
 - ``referencies``: màscares booleanes (``greix_subcutani``, ``femur``, ``tibia``, ``cos``…) a la
   mateixa graella, que fan servir el QC (talls oblics, intercanvi greix–aigua) i la intensitat
-  relativa (5.6);
+  relativa (5.6). **Sempre** hi ha ``greix_subcutani`` i ``fons`` (H1); si el segmentador no les
+  té, les deriva `references.referencies_automatiques`;
 - ``landmarks``: ``Landmarks`` (``None`` on no n'hi ha).
 
 Tot en memòria. Cap segmentador escriu al disc.
@@ -38,6 +39,8 @@ class SegmentationResult:
     masks: dict[str, MuscleMask]                       # clau: id_regio
     referencies: dict[str, np.ndarray] = field(default_factory=dict)
     landmarks: Landmarks = field(default_factory=Landmarks)
+    # Ampliació de R2 (PO-2): d'on surt cada referència, "context" (lliurada) o "automatica".
+    origen_referencies: dict[str, str] = field(default_factory=dict)
 
 
 @runtime_checkable

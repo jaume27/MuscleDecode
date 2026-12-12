@@ -9,7 +9,11 @@ Entrada, al ``context`` de ``segment``:
 
 - ``"anotacions"``: ``{id_regio: MuscleMask}`` amb ``font="expert"``, en qualsevol geometria;
 - ``"referencies"`` (opcional): ``{nom: array bool (z, y, x)}``;
-- ``"geometria_referencies"``: la ``Geometry`` de les referències (obligatòria si n'hi ha).
+- ``"geometria_referencies"``: la ``Geometry`` de les referències (obligatòria si n'hi ha);
+- ``"params_referencies"`` (opcional): substitueix `DEFAULT_REFERENCE_PARAMS`.
+
+Les referències que falten de ``cos``, ``fons`` i ``greix_subcutani`` es deriven de la imatge
+(`referencies_automatiques`, PO-2). ``origen_referencies`` diu d'on surt cadascuna.
 
 Regles (fallen en tancat amb ``SegmentationError``):
 
@@ -37,6 +41,7 @@ from muscledecode.model.types import Geometry, ImageVolume, MuscleMask
 from ..preproc.landmarks import Landmarks
 from ..preproc.registration import mask_to_geometry, resample_nearest
 from .base import SegmentationError, SegmentationResult
+from .references import referencies_automatiques
 
 FONTS_ACCEPTADES: tuple[str, ...] = ("expert",)
 
@@ -114,5 +119,14 @@ class ExpertImportSegmenter:
                 r = resample_nearest(np.asarray(arr, dtype=bool), g_ref, vol.geometry, shape, fill=False)
                 r.flags.writeable = False
                 referencies[nom] = r
+        origen = {nom: "context" for nom in referencies}
 
-        return SegmentationResult(masks=masks, referencies=referencies, landmarks=Landmarks())
+        falten = [n for n in ("cos", "fons", "greix_subcutani") if n not in referencies]
+        if falten:
+            auto = referencies_automatiques(vol, masks, context.get("params_referencies"))
+            for nom in falten:
+                referencies[nom] = auto[nom]
+                origen[nom] = "automatica"
+
+        return SegmentationResult(masks=masks, referencies=referencies, landmarks=Landmarks(),
+                                  origen_referencies=origen)
