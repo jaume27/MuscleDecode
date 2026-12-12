@@ -55,6 +55,8 @@ class SegmentationResult:
     interval: Optional[tuple[int, int]] = None
     # PO-11: versió dels contorns. Comença a 1; cada correcció acceptada la incrementa.
     versio: int = 1
+    # PO-14: traça del segmentador (p. ex. nom, versió, llicència i hash dels pesos d'un model)
+    traca: tuple[str, ...] = ()
 
     def omissions_costat(self, lateralitat: str) -> dict[int, str]:
         """``{tall: motiu}`` dels talls on **cap** regió d'aquest costat no s'ha pogut avaluar."""

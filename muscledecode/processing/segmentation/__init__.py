@@ -8,12 +8,18 @@ from .base import SegmentationError, SegmentationResult, Segmenter
 from .compartments import COMPARTIMENTS_CUIXA, DEFAULT_COMPARTMENT_PARAMS, CompartmentSegmenter
 from .confidence import LLINDAR_REVISIO, plausibilitat_mascara, requereix_revisio, segmentation_confidence
 from .correction import CorrectionResult, aplica_correccio, es_autointersecat
+from .muscle_reference import compara_mascares, hd95_mm
+from .pretrained import METADADES_OBLIGATORIES, LabelMapSegmenter
 from .edit import ContourEditError, apply_contour_correction, edit_contour
 from .interval import afi_retall, reinsereix_resultat, retalla_interval
 from .expert_import import FONTS_ACCEPTADES, ExpertImportSegmenter
 from .references import DEFAULT_REFERENCE_PARAMS, REFERENCIES_REQUERIDES, referencies_automatiques
 
 __all__ = [
+    "LabelMapSegmenter",
+    "METADADES_OBLIGATORIES",
+    "compara_mascares",
+    "hd95_mm",
     "CorrectionResult",
     "aplica_correccio",
     "es_autointersecat",
