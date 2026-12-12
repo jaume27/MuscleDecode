@@ -41,6 +41,10 @@ quantificacio_t1:
   ancorar_greix: true                     # PROPOSTA D1
   variancia_comuna: true                   # PROPOSTA D1
 
+# Q2 · Sense valor aprovat: cap focus_min_mm2 aquí. Per provar el prototip amb estudis no sintètics,
+# es pot fixar al fitxer local de l'ordinador (--config), mai en aquest fitxer compartit.
+quantificacio: {}
+
 # Exclusiu del fantoma. Fora de la demo cal configurar quantificacio.focus_min_mm2 (Q2).
 demo:
   focus_min_mm2: 0.0                       # Sense filtre d'àrea per a les proves sintètiques
