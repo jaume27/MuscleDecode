@@ -218,7 +218,8 @@ def _valida_parametres(metode, abast, ancorar_greix, focus_min_mm2, connectivita
     if not isinstance(ancorar_greix, bool):
         raise ValueError("ancorar_greix ha de ser bool")
     if focus_min_mm2 != "pendent" and (
-            focus_min_mm2 is None or not math.isfinite(focus_min_mm2) or focus_min_mm2 < 0):
+            isinstance(focus_min_mm2, str) or focus_min_mm2 is None
+            or not math.isfinite(focus_min_mm2) or focus_min_mm2 < 0):
         raise ValueError("focus_min_mm2 ha de ser ≥ 0 o 'pendent'")
     if connectivitat_focus not in (4, 8):
         raise ValueError("connectivitat_focus ha de ser 4 o 8")
@@ -335,6 +336,10 @@ def fat_t1(rel: ImageVolume, mask: MuscleMask, metode: Metode = "gmm2", *,
 
     area_px = _area_pixel_mm2(rel)
     base = {"metode_id": metode, "min_voxels": int(min_voxels), "entrada": "T1 relatiu (Ĩ, secció 5.6)"}
+    # El camp compartiment també existeix en músculs individuals. La identitat
+    # de sector es manté encara que el contorn s'hagi corregit manualment.
+    if mask.muscle.muscul.startswith("compartiment_"):
+        base["ambit_regio"] = "compartiment"
     if usa_gmm:
         base.update(abast=abast, ancorat=ancorar_greix, variancia_comuna=variancia_comuna)
 
@@ -382,6 +387,12 @@ def fat_t1(rel: ImageVolume, mask: MuscleMask, metode: Metode = "gmm2", *,
             return ResultatGreixT1(rid, _no_avaluable(
                 MotiuNoAvaluable.QC_ARTEFACTE,
                 f"La GMM no ha convergit ({components}). No es pot quantificar el greix T1.",
+                params), ajust=aj)
+        if aj.ancorat and aj.mu_muscul >= aj.mu_greix:
+            params["incidencia_calcul"] = "GMM_SENSE_SEPARACIO"
+            return ResultatGreixT1(rid, _no_avaluable(
+                MotiuNoAvaluable.DISTRIBUCIO_UNIMODAL,
+                "La mitjana muscular no és inferior a la de greix ancorada. No es poden separar les classes.",
                 params), ajust=aj)
         if aj.unimodal:
             return ResultatGreixT1(rid, _no_avaluable(
