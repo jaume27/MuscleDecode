@@ -106,7 +106,7 @@ def contour_overlay(masks: Sequence[np.ndarray], shape: tuple[int, int],
     return out
 
 
-# Heatmap de greix: 0 (múscul sa) blau → 0,5 groc → 1 (greix) vermell. Sense dada (NaN): transparent.
+# Heatmap de greix (probabilitat 0–1): 0 blau → 0,5 groc → 1 vermell. Sense dada (NaN): transparent.
 HEAT_STOPS = ((0.0, (40, 110, 220)), (0.5, (245, 215, 60)), (1.0, (220, 40, 40)))
 
 
