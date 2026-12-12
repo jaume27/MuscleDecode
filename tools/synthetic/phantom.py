@@ -48,7 +48,7 @@ except ImportError:  # còpia provisional fins que existeixi
         Geometry, ImageVolume, MuscleId, MuscleMask, SequenceClass, SeriesInfo,
     )
 
-VERSIO = "0.2.0"
+VERSIO = "0.3.0"
 
 Patro = Literal["homogeni", "periferic", "central", "estriat", "focal"]
 PATRONS: tuple[str, ...] = get_args(Patro)
@@ -83,6 +83,10 @@ class PhantomMuscle:
     pendent_z (extensió per provar gradients): canvi de fracció entre el tall més
     proximal i el més distal; la fracció de cada tall és fraccio_greix + pendent_z·(z_norm − 0,5),
     retallada a [0, 1].
+    talls: None → el múscul ocupa tots els talls. (k0, k1) → només els talls k0 ≤ k < k1
+    (com un rang de Python); fora d'aquests talls, el lloc del múscul és teixit intermuscular.
+    Serveix perquè el múscul comenci i acabi dins del volum (el QC de truncament en z de R2
+    marca els músculs que toquen el primer o el darrer tall).
     """
     muscle: MuscleId
     centre_mm: tuple[float, float]
@@ -90,6 +94,7 @@ class PhantomMuscle:
     fraccio_greix: float
     patro: Patro = "homogeni"
     pendent_z: float = 0.0
+    talls: Optional[tuple[int, int]] = None
 
     def __post_init__(self) -> None:
         rid = getattr(self.muscle, "id_regio", repr(self.muscle))
@@ -103,6 +108,12 @@ class PhantomMuscle:
             raise ValueError(f"{rid}: centre_mm ha de ser (x, y) finit")
         if not math.isfinite(self.pendent_z):
             raise ValueError(f"{rid}: pendent_z ha de ser finit")
+        if self.talls is not None:
+            t = tuple(self.talls)
+            if (len(t) != 2 or any(isinstance(k, bool) or int(k) != k for k in t)
+                    or not (0 <= t[0] < t[1])):
+                raise ValueError(f"{rid}: talls ha de ser (k0, k1) enters amb 0 ≤ k0 < k1 (és {self.talls})")
+            self.talls = (int(t[0]), int(t[1]))
 
 
 # ---------------------------------------------------------------------------
@@ -160,11 +171,13 @@ def default_thigh_muscles(
     fraccions: Optional[dict[str, tuple[float, Patro]]] = None,
     costats: tuple[str, ...] = _COSTATS,
     per_costat: Optional[dict[str, dict[str, tuple[float, Patro]]]] = None,
+    talls: Optional[tuple[int, int]] = None,
 ) -> list[PhantomMuscle]:
     """Músculs per defecte de les cuixes indicades.
 
     fraccions: substitueix (fracció, patró) per nom de múscul als costats indicats.
     per_costat: {"D": {...}, "E": {...}} per fer asimetries.
+    talls: (k0, k1) per a tots els músculs (vegeu PhantomMuscle.talls); None = tots els talls.
     Un nom de múscul o de costat desconegut dona ValueError (no s'ignora en silenci).
     """
     for c in costats:
@@ -201,6 +214,7 @@ def default_thigh_muscles(
                 semieixos_mm=semieixos,
                 fraccio_greix=float(f),
                 patro=patro,
+                talls=talls,
             ))
     return out
 
@@ -351,6 +365,12 @@ def make_phantom(
         muscles = default_thigh_muscles()
     if len(muscles) == 0:
         raise ValueError("cal com a mínim un múscul")
+    rang_talls: dict[str, range] = {}
+    for m in muscles:
+        k0, k1 = m.talls if m.talls is not None else (0, nz)
+        if k1 > nz:
+            raise ValueError(f"{m.muscle.id_regio}: talls={m.talls} surt del volum (nz = {nz})")
+        rang_talls[m.muscle.id_regio] = range(k0, k1)
 
     # --- graella d'alta resolució en mm RAS (orientació radiològica) ---
     nyh, nxh = ny * ss, nx * ss
@@ -435,6 +455,10 @@ def make_phantom(
         img_hr = base_hr.copy()
         for m in muscles:
             rid = m.muscle.id_regio
+            if k not in rang_talls[rid]:
+                img_hr[masks_hr[rid]] = float(intensitat_intermuscular)   # el múscul no hi és
+                fraccio_tall[rid].append(math.nan)
+                continue
             sl = retalls[rid]
             mk = masks_hr[rid][sl]
             f_k = float(np.clip(m.fraccio_greix + m.pendent_z * (z_norm[k] - 0.5), 0.0, 1.0))
@@ -491,12 +515,17 @@ def make_phantom(
 
     mascares: dict[str, MuscleMask] = {}
     truncat: dict[str, bool] = {}
+    truncat_z: dict[str, bool] = {}
     for m in muscles:
         rid = m.muscle.id_regio
         m2d = masks_lr2d[rid]
         truncat[rid] = bool(m2d[0].any() or m2d[-1].any() or m2d[:, 0].any() or m2d[:, -1].any())
+        rk = rang_talls[rid]
+        truncat_z[rid] = bool(rk.start == 0 or rk.stop == nz)
+        m3d = np.zeros((nz, ny, nx), dtype=bool)
+        m3d[rk.start:rk.stop] = m2d
         mascares[rid] = MuscleMask(
-            muscle=m.muscle, data=_readonly(np.repeat(m2d[None], nz, axis=0)), geometry=geom,
+            muscle=m.muscle, data=_readonly(m3d), geometry=geom,
             font="expert",                             # veritat de terreny del fantoma
             etiqueta_mascara=etiquetes[rid], estat="ok", confianca=1.0, dice_plecs=None,
             revisio_requerida=False, sequencia_base=SequenceClass.T1,
@@ -520,12 +549,15 @@ def make_phantom(
         "fraccio_area_greix": {rid: greix_total[rid] / area_total[rid] for rid in masks_hr},
         # fracció vista des de la màscara de baixa resolució (inclou l'efecte de mostreig)
         "fraccio_mascara": fraccio_mascara,
+        # NaN als talls on el múscul no hi és (PhantomMuscle.talls)
         "fraccio_per_tall": {rid: _readonly(np.array(v)) for rid, v in fraccio_tall.items()},
         "patro": {m.muscle.id_regio: m.patro for m in muscles},
         "pendent_z": {m.muscle.id_regio: m.pendent_z for m in muscles},
         "centre_ras_mm": {m.muscle.id_regio: tuple(m.centre_mm) for m in muscles},
         "etiquetes": dict(etiquetes),
-        "truncat": truncat,
+        "truncat": truncat,                          # toca la vora en pla
+        "truncat_z": truncat_z,                      # és al primer o al darrer tall
+        "talls": {rid: (r.start, r.stop) for rid, r in rang_talls.items()},
         "mapa_greix": mapa_greix,                    # fracció de greix per vòxel (volum parcial inclòs)
         "senyal_ideal": _readonly((senyal * escala).astype(np.float32)),   # sense biaix ni soroll
         "referencies": {

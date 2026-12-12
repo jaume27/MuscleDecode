@@ -98,6 +98,12 @@ def test_muscul_massa_petit_per_a_la_resolucio():
     dict(semieixos_mm=(3.0,)),
     dict(centre_mm=(math.inf, 0.0)),
     dict(pendent_z=math.nan),
+    dict(talls=(2, 2)),
+    dict(talls=(3, 1)),
+    dict(talls=(-1, 2)),
+    dict(talls=(0, 1.5)),
+    dict(talls=(0,)),
+    dict(talls=(True, 2)),
 ], ids=lambda kw: ",".join(f"{k}={v}" for k, v in kw.items()))
 def test_phantom_muscle_invalid(kw):
     base = dict(muscle=ID, centre_mm=(60.0, 0.0), semieixos_mm=(4.0, 4.0), fraccio_greix=0.2)
