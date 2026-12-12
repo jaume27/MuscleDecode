@@ -53,6 +53,8 @@ class SegmentationResult:
     omissions: dict[str, dict[int, str]] = field(default_factory=dict)
     geometry: Optional[Geometry] = None
     interval: Optional[tuple[int, int]] = None
+    # PO-11: versió dels contorns. Comença a 1; cada correcció acceptada la incrementa.
+    versio: int = 1
 
     def omissions_costat(self, lateralitat: str) -> dict[int, str]:
         """``{tall: motiu}`` dels talls on **cap** regió d'aquest costat no s'ha pogut avaluar."""
