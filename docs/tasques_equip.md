@@ -1,5 +1,7 @@
 # MuscleDecode — Repartiment de tasques i camí al producte final
 
+> **Historial de la primera ronda.** Per repartir la feina actual, consulteu el [pla de treball de la segona ronda](pla_treball_ronda_2.md). Les caselles d'aquest document reflecteixen l'estat anterior. Els contractes H1–H3 es conserven com a referència.
+
 > **Data:** 12/12/2026 · **Base:** `main` a `e434249` (PR #11) · **Autor:** Jaume (R3), amb Claude.
 > **Revisió 2** · Després de la PR #12 (`0fe78eb`). S'avancen la Ruta C i les proves de viabilitat. S'afegeixen criteris per validar la integració, la GMM i l'execució sense xarxa.
 > **Per a qui:** els quatre membres de l'equip i els seus assistents d'IA.

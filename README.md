@@ -1,6 +1,10 @@
 # MuscleDecode
 MuscleDecode hackathon prototype (Vall d'Hebron · UPC): a clinician-in-the-loop tool to describe muscle involvement in pediatric neuromuscular MRI. Signal-processing pipeline for per-muscle fat infiltration grading, with every finding traceable and validated by the doctor.
 
+## Treball de l'equip
+
+**[Pla de treball vigent · Segona ronda](docs/pla_treball_ronda_2.md)** · Tasques de Joan, Pol, Jaume i Jordi, dependències, ordre d'integració i proves d'acceptació.
+
 ## Instal·lació i proves
 
 Cal Python 3.11 o posterior (recomanat 3.12).
