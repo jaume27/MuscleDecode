@@ -72,7 +72,27 @@ def reference_slice(session, key: str = "fusio_T1", masks_src=None) -> Optional[
 def _body_of(report_html: str) -> str:
     m = re.search(r"<body[^>]*>(.*)</body>", report_html, flags=re.S)
     body = m.group(1) if m else report_html
-    return re.sub(r"<header>.*?</header>", "", body, flags=re.S)
+    body = re.sub(r"<header>.*?</header>", "", body, flags=re.S)
+    # Noms de les mesures al text de lectura. Les xifres i el registre es conserven.
+    return (body.replace("«csa_max»", "àrea transversal màxima")
+                .replace("«focus_max_mm2»", "àrea del focus més gran")
+                .replace("«n_focus»", "nombre de focus"))
+
+
+_HEADER = """<html><head><meta charset="utf-8"><style>
+body { font-family: 'Segoe UI', sans-serif; font-size: 13px; color: #172f49; }
+h1 { font-size: 25px; margin: 0 0 8px; color: #102b46; }
+h2 { font-size: 18px; margin: 17px 0 6px; color: #086e72; }
+h3 { font-size: 15px; color: #1a4766; }
+p { margin: 5px 0 9px; }
+li { margin-bottom: 2px; }
+table { border-collapse: collapse; }
+td, th { border: 1px solid #d5e0e9; padding: 5px; font-size: 12px; }
+th { background: #e6eff6; color: #173c59; text-align: left; }
+.meta { color: #475f76; font-size: 12px; }
+.peu { color: #52677c; font-size: 11px; }
+.next { page-break-before: always; margin-top: 0; }
+</style></head><body>"""
 
 
 def build_report_html(session, report_html: str, *, image: bool = True, versio: str = "",
@@ -88,12 +108,7 @@ def build_report_html(session, report_html: str, *, image: bool = True, versio: 
     files = fingerprint_rows(s.fingerprint)
     sha = ((s.fingerprint or {}).get("proveniencia", {}) or {}).get("config_sha256", "")
     parts = [
-        "<html><head><meta charset='utf-8'><style>"
-        "body{font-family:'Segoe UI',Arial,sans-serif;font-size:10pt;color:#16191c}"
-        "h1{font-size:17pt;margin:0 0 2pt 0} h2{font-size:12.5pt;margin:12pt 0 4pt 0;color:#185FA5}"
-        "table{border-collapse:collapse} td,th{border:1px solid #c9ced3;padding:3px 6px}"
-        "th{background:#eef1f4;text-align:left} .meta{color:#5e666d} .peu{color:#5e666d;font-size:8.5pt}"
-        "</style></head><body>",
+        _HEADER,
         "<h1>Informe de RM muscular</h1>",
         f"<p class='meta'>Pacient: <b>{_e(pseud)}</b> &nbsp;·&nbsp; Generat: {ara:%d/%m/%Y %H:%M}"
         f" &nbsp;·&nbsp; Revisat per: {_e(s.usuari or '—')} &nbsp;·&nbsp; MuscleDecode {_e(versio)}</p>",
@@ -102,7 +117,7 @@ def build_report_html(session, report_html: str, *, image: bool = True, versio: 
         parts.append("<table width='100%'><tr><td style='background:#FAEEDA;border:1px solid #BA7517;"
                      "color:#633806;padding:6px'><b>ESTUDI SINTÈTIC</b> — imatges i resultats d'un fantoma "
                      "generat per ordinador, per fer proves. No és un informe clínic.</td></tr></table>")
-    parts += ["<h2>Resum</h2><table>",
+    parts += ["<h2>Resum</h2><table width='100%'>",
               f"<tr><th>Resultat de l'anàlisi</th><td>{_e(r.get('estat', '—'))}"
               + (f" ({_e(r['pas'])}: {_e(r['motiu'])})" if r.get("pas") else "") + "</td></tr>",
               f"<tr><th>Sèries llegides</th><td>{len(s.volumes)}</td></tr>",
@@ -111,13 +126,13 @@ def build_report_html(session, report_html: str, *, image: bool = True, versio: 
               + (", ".join(f"{n} {_ESTATS.get(k, k)}" for k, n in sorted(estats.items())) or "cap") + "</td></tr>",
               "</table>", extra_html]
     if image:
-        parts.append(f"<h2>Imatge de referència</h2><p><img src='{IMATGE_URL}' width='420'></p>"
+        parts.append(f"<h2>Imatge de referència</h2><p align='center'><img src='{IMATGE_URL}' width='380'></p>"
                      "<p class='meta'>Tall amb més superfície muscular, amb els contorns de cada múscul. "
                      "Convenció radiològica: la dreta del pacient és a l'esquerra de la imatge.</p>")
     if files:
-        parts.append("<h2>Empremta muscular</h2><p class='meta'>Grau Mercuri-equivalent 0–5 i proporció de "
+        parts.append("<h2 class='next'>Empremta muscular</h2><p class='meta'>Grau Mercuri-equivalent 0–5 i proporció de "
                      "l'àrea muscular amb senyal de greix en T1 (no és PDFF). n/a = no avaluable; — = sense dada.</p>"
-                     "<table><tr><th>Estació</th><th>Múscul</th><th>Dreta (D)</th><th>Esquerra (E)</th></tr>")
+                     "<table width='100%'><tr><th>Estació</th><th>Múscul</th><th>Dreta (D)</th><th>Esquerra (E)</th></tr>")
         for row in files:
             cells = []
             for c in (row.d, row.e):
@@ -130,7 +145,7 @@ def build_report_html(session, report_html: str, *, image: bool = True, versio: 
         parts.append("</table>")
     parts.append("<h2>Informe</h2>" + _body_of(report_html))
     if s.qc is not None:
-        parts.append("<h2>Qualitat de la imatge</h2><ul>")
+        parts.append("<h2 class='next'>Qualitat de la imatge</h2><ul>")
         parts += [f"<li>{_e(k)}: {'sí' if v else 'no'}</li>" for k, v in s.qc.capacitats.items()]
         parts += [f"<li>{_e(i['tipus'])} ({_e(i['abast'])}): {_e(i['efecte'])}</li>" for i in s.qc.incidencies]
         parts.append("</ul>")
@@ -165,12 +180,7 @@ def build_compartments_html(session, *, image: bool = True, versio: str = "",
     rv = ReviewCompartments(s)
     c2 = p.c2.c2 if p is not None and p.c2 is not None else None
     parts = [
-        "<html><head><meta charset='utf-8'><style>"
-        "body{font-family:'Segoe UI',Arial,sans-serif;font-size:10pt;color:#16191c}"
-        "h1{font-size:17pt;margin:0 0 2pt 0} h2{font-size:12.5pt;margin:12pt 0 4pt 0;color:#185FA5}"
-        "table{border-collapse:collapse} td,th{border:1px solid #c9ced3;padding:3px 6px}"
-        "th{background:#eef1f4;text-align:left} .meta{color:#5e666d} .peu{color:#5e666d;font-size:8.5pt}"
-        "</style></head><body>",
+        _HEADER,
         "<h1>Informe de RM muscular · compartiments de cuixa</h1>",
         f"<p class='meta'>Pacient: <b>{_e(pseud)}</b> &nbsp;·&nbsp; Generat: {ara:%d/%m/%Y %H:%M}"
         f" &nbsp;·&nbsp; Revisat per: {_e(s.usuari or '—')} &nbsp;·&nbsp; MuscleDecode {_e(versio)}</p>",
@@ -182,20 +192,15 @@ def build_compartments_html(session, *, image: bool = True, versio: str = "",
     if p is None or c2 is None:
         parts.append("<p>No hi ha mesures de compartiments.</p></body></html>")
         return "".join(parts)
-    parts.append("<h2>Resum</h2><table>"
+    parts.append("<h2>Resum</h2><table width='100%'>"
                  f"<tr><th>Interval de cuixa</th><td>talls {p.first + 1}–{p.last + 1} ({_e(p.source)})</td></tr>"
                  f"<tr><th>Versió dels contorns</th><td>{p.versio}"
                  + (" (amb correccions del metge)" if p.versio > 1 else "") + "</td></tr>"
                  f"<tr><th>Talls amb omissions</th><td>{len(p.omissions)}</td></tr>"
                  f"<tr><th>Esquema de resultats</th><td>{_e(c2.versio_esquema)}"
                  + (" · PROVISIONAL" if getattr(c2, "provisional", False) else "") + "</td></tr></table>")
-    parts.append(extra_html)
-    if image:
-        parts.append(f"<h2>Imatge de referència</h2><p><img src='{IMATGE_URL}' width='420'></p>"
-                     "<p class='meta'>Tall amb més superfície dels compartiments, amb els contorns revisats. "
-                     "Convenció radiològica: la dreta del pacient és a l'esquerra de la imatge.</p>")
     parts.append("<h2>Mesures per compartiment</h2><p class='meta'>n/a = no avaluable (amb el motiu). "
-                 "Greix T1 = proporció de l'àrea amb senyal de greix en T1 (no és PDFF).</p><table><tr>"
+                 "Greix T1 = proporció de l'àrea amb senyal de greix en T1 (no és PDFF).</p><table width='100%'><tr>"
                  "<th>Regió</th><th>Revisió</th><th>Cobertura</th><th>Àrea màx. (mm²)</th>"
                  "<th>Àrea mitjana (mm²)</th><th>Volum (cm³)</th><th>Greix T1 (%)</th></tr>")
     for rid in rv.regions():
@@ -221,7 +226,7 @@ def build_compartments_html(session, *, image: bool = True, versio: str = "",
             comps.append(f"<tr><td>{_e(region_label(rid).split(' · ')[0])}</td>"
                          f"<td>{_e(comparison_text(c2, rid))}</td></tr>")
     if comps:
-        parts.append("<h2>Comparació dreta/esquerra</h2><table><tr><th>Compartiment</th>"
+        parts.append("<h2>Comparació dreta/esquerra</h2><table width='100%'><tr><th>Compartiment</th>"
                      "<th>Diferència D/E</th></tr>" + "".join(comps) + "</table>")
     if s.qc is not None and s.qc.incidencies:
         parts.append("<h2>Qualitat de la imatge</h2><ul>")
@@ -231,11 +236,15 @@ def build_compartments_html(session, *, image: bool = True, versio: str = "",
         parts.append("<h2>Avisos de les mesures</h2><ul>" + "".join(f"<li>{_e(a)}</li>" for a in p.avisos) + "</ul>")
     n_corr = sum(1 for a in s.audit if a.accio == "correccio_contorn")
     n_dec = sum(1 for a in s.audit if a.accio == "decisio_compartiment")
-    parts.append(f"<h2>Traçabilitat</h2><ul><li>Correccions de contorn: {n_corr}</li>"
-                 f"<li>Decisions del metge registrades a l'auditoria: {n_dec}</li></ul>"
-                 "<p class='peu'>MuscleDecode · eina de recerca. Contorns automàtics per compartiment revisats "
-                 "pel metge: no són contorns de cada múscul ni un grau Mercuri. Document generat en memòria i "
-                 "desat només on ha triat el metge.</p></body></html>")
+    parts.append(f"<p class='meta'><b>Traçabilitat</b> &nbsp;·&nbsp; {n_corr} correccions de contorn"
+                 f" &nbsp;·&nbsp; {n_dec} decisions registrades a l’auditoria.</p>")
+    parts.append(extra_html)
+    if image:
+        parts.append(f"<h2>Imatge de referència</h2><p align='center'><img src='{IMATGE_URL}' width='380'></p>"
+                     "<p class='meta'>Tall amb més superfície dels compartiments, amb els contorns revisats. "
+                     "Convenció radiològica: la dreta del pacient és a l'esquerra de la imatge.</p>")
+    parts.append("<p class='peu'>Eina de recerca · Mesures de compartiments. "
+                 "No equivalen a mesures musculars individuals ni a un grau Mercuri.</p></body></html>")
     return "".join(parts)
 
 
@@ -285,8 +294,10 @@ def profile_rgb(talls, d, e, w: int = 900, h: int = 300) -> np.ndarray:
     img.fill(QColor("white"))
     qp = QPainter(img)
     qp.setRenderHint(QPainter.RenderHint.Antialiasing)
-    qp.setFont(QFont("Segoe UI", 9))
-    l, r, t, b = 52, 16, 14, 40
+    font = QFont("Segoe UI")
+    font.setPixelSize(14 if w >= 600 else 10)
+    qp.setFont(font)
+    l, r, t, b = 52, 16, 36, 40
     pw, ph = w - l - r, h - t - b
     x = np.asarray(talls, dtype=float) + 1
     x0, x1 = (x.min(), x.max()) if len(x) > 1 else (x[0] - 1, x[0] + 1)
@@ -305,19 +316,24 @@ def profile_rgb(talls, d, e, w: int = 900, h: int = 300) -> np.ndarray:
         qp.drawText(QRectF(p.x() - 15, t + ph + 4, 30, 16), int(Qt.AlignmentFlag.AlignCenter), str(int(xv)))
     qp.drawText(QRectF(l, h - 18, pw, 16), int(Qt.AlignmentFlag.AlignCenter), "Tall (de dalt a baix de la cuixa)")
     for vals, color, nom, ly in ((d, "#2F7FD0", "Dreta", 0), (e, "#E08A1E", "Esquerra", 1)):
-        qp.setPen(QPen(QColor(color), 2.4))
-        prev = None
+        pen = QPen(QColor(color), 2.8)
+        if ly:
+            pen.setStyle(Qt.PenStyle.DashLine)
+        qp.setPen(pen)
+        prev = last_slice = None
         for xv, yv in zip(x, np.asarray(vals, dtype=float)):
             if not np.isfinite(yv):
                 prev = None
                 continue
             p = px(xv, yv)
-            if prev is not None:
+            if prev is not None and xv == last_slice + 1:
                 qp.drawLine(prev, p)
+            last_slice = xv
             qp.drawEllipse(p, 2.5, 2.5)
             prev = p
-        qp.drawLine(QPointF(l + pw - 110, t + 10 + 16 * ly), QPointF(l + pw - 88, t + 10 + 16 * ly))
-        qp.drawText(QPointF(l + pw - 82, t + 14 + 16 * ly), nom)
+        xlegend = w - 208 + 95 * ly
+        qp.drawLine(QPointF(xlegend, 14), QPointF(xlegend + 24, 14))
+        qp.drawText(QPointF(xlegend + 30, 18), nom)
     qp.end()
     ptr = img.constBits()
     arr = np.frombuffer(ptr, dtype=np.uint8, count=img.sizeInBytes()).reshape(h, img.bytesPerLine())
@@ -349,7 +365,7 @@ def study_section_html(session, images: Mapping[str, np.ndarray], *, table: bool
     if table and resum.files:
         parts.append("<h2>Resultats per múscul</h2><p class='meta'>Greix = proporció de l'àrea del múscul amb "
                      "senyal de greix en T1 (%, no és PDFF). D − E en punts percentuals. Grau = Mercuri-equivalent "
-                     "derivat (n/a si queda fora dels llindars calibrats).</p><table><tr><th>Múscul</th>"
+                     "derivat (n/a si queda fora dels llindars calibrats).</p><table width='100%'><tr><th width='25%'>Múscul</th>"
                      "<th>Greix D</th><th>Greix E</th><th>D − E</th><th>Grau D</th><th>Grau E</th>"
                      "<th>Volum D (cm³)</th><th>Volum E (cm³)</th></tr>")
         for f in resum.files:
@@ -374,15 +390,21 @@ def study_section_html(session, images: Mapping[str, np.ndarray], *, table: bool
                          f"<td align='center'>{f.e.grau if f.e.grau is not None else 'n/a'}</td>"
                          f"<td align='right'>{_c(f.d.volum_cm3)}</td><td align='right'>{_c(f.e.volum_cm3)}</td></tr>")
         parts.append("</table>")
+        if resum.automatics:
+            parts.append(f"<p>MuscleMap · {resum.bilaterals} músculs amb contorns bilaterals. "
+                         "Contorns estimats automàticament.</p>")
+        if resum.unilaterals:
+            parts.append(f"<p><b>Falta contorn</b> · {_e(', '.join(resum.unilaterals))}</p>")
         md, me = resum.mitjana
         if md is not None and me is not None:
             parts.append(f"<p>Mitjana de greix: dreta <b>{_c(md, ' %')}</b>, esquerra <b>{_c(me, ' %')}</b>.</p>")
     if HEAT_URL in images:
-        parts.append(f"<h2>Mapa de greix (heatmap)</h2><p><img src='{HEAT_URL}' width='420'></p>"
-                     "<p class='meta'>Probabilitat de greix de cada vòxel de múscul, de 0 (blau) a 1 (vermell), "
+        regio = "múscul" if table else "compartiment"
+        parts.append(f"<h2 class='next'>Mapa de greix T1</h2><p align='center'><img src='{HEAT_URL}' width='380'></p>"
+                     f"<p class='meta'>Probabilitat de greix de cada vòxel de {regio}, de 0 (blau) a 1 (vermell), "
                      "segons el model de mescla en T1. Convenció radiològica: la dreta del pacient és a l'esquerra de la imatge.</p>")
     if PERFIL_URL in images:
-        parts.append(f"<h2>Greix al llarg de la cuixa</h2><p><img src='{PERFIL_URL}' width='520'></p>")
+        parts.append(f"<h2>Greix al llarg de la cuixa</h2><p align='center'><img src='{PERFIL_URL}' width='520'></p>")
     return "".join(parts)
 
 
@@ -404,6 +426,13 @@ def make_document(html: str, image_rgb: Optional[np.ndarray] = None, extra: Opti
         doc.addResource(QTextDocument.ResourceType.ImageResource, QUrl(IMATGE_URL), qimage_from_rgb(image_rgb))
     for url, rgb in (extra or {}).items():
         doc.addResource(QTextDocument.ResourceType.ImageResource, QUrl(url), qimage_from_rgb(rgb))
+    # Una adquisició quadrada o vertical ha de cabre també amb la llegenda.
+    images = {**(extra or {}), IMATGE_URL: image_rgb}
+    for url in (IMATGE_URL, HEAT_URL):
+        rgb = images.get(url)
+        if rgb is not None:
+            width = min(380, round(216 * rgb.shape[1] / max(1, rgb.shape[0])))
+            html = html.replace(f"src='{url}' width='380'", f"src='{url}' width='{width}'")
     doc.setHtml(html)
     return doc
 
@@ -424,7 +453,46 @@ def render_pdf(html: str, image_rgb: Optional[np.ndarray] = None, title: str = "
                                      QMarginsF(16, 14, 16, 14), QPageLayout.Unit.Millimeter))
     writer.setResolution(150)
     doc = make_document(html, image_rgb, extra)
-    doc.print_(writer)
+    # Coordena la mida del text i la pàgina en píxels lògics, independentment de
+    # l'escala del monitor. Deixa una franja per a capçalera i peu a cada pàgina.
+    from PySide6.QtCore import QRectF, QSizeF, Qt
+    from PySide6.QtGui import QColor, QFont, QPainter
+
+    scale = writer.resolution() / 96.0
+    width, height = writer.width() / scale, writer.height() / scale
+    top, bottom = 46, 42
+    body_h = height - top - bottom
+    doc.setPageSize(QSizeF(width, body_h))
+    count = doc.pageCount()
+    with QPainter(writer) as painter:
+        for i in range(count):
+            if i:
+                writer.newPage()
+            painter.save()
+            painter.scale(scale, scale)
+            font = QFont("Segoe UI")
+            font.setPixelSize(13)
+            font.setBold(True)
+            painter.setFont(font)
+            painter.setPen(QColor("#087d7c"))
+            painter.drawText(QRectF(3, 0, width - 6, 25), Qt.AlignmentFlag.AlignLeft, "MuscleDecode")
+            font.setPixelSize(11)
+            font.setBold(False)
+            painter.setFont(font)
+            painter.setPen(QColor("#445e78"))
+            tag = "ESTUDI SINTÈTIC" if "ESTUDI SINTÈTIC" in html else "EINA DE RECERCA"
+            painter.drawText(QRectF(3, 2, width - 6, 25), Qt.AlignmentFlag.AlignRight, tag)
+            footer = QRectF(3, height - 23, width - 6, 20)
+            painter.drawText(footer, Qt.AlignmentFlag.AlignLeft, "RM muscular    /    Revisió de resultats")
+            painter.drawText(footer, Qt.AlignmentFlag.AlignRight, f"{i + 1}   /   {count}")
+            painter.setPen(QColor("#bdd3dd"))
+            for y in (28, int(height - 33)):
+                painter.drawLine(3, y, int(width - 3), y)
+            painter.translate(0, top - i * body_h)
+            area = QRectF(0, i * body_h, width, body_h)
+            painter.setClipRect(area)
+            doc.drawContents(painter, area)
+            painter.restore()
     del writer                                  # tanca el PDF
     buf.close()
     return bytes(ba.data())
