@@ -13,7 +13,9 @@ Decisions:
   (no s'audita res que no canvia); tornar a ``corregir`` una troballa ``corregida`` sí que es
   permet, perquè la correcció és nova.
 - ``proposada`` només s'hi arriba amb ``reopen_after_recompute`` (des de ``corregida``).
-- ``can_close_report()`` és ``False`` mentre quedi alguna troballa ``proposada``.
+- ``can_close_report()`` és ``False`` mentre quedi alguna troballa ``proposada`` **o** ``corregida``:
+  una troballa ``corregida`` encara espera el recàlcul (D14), i el fingerprint encara té el valor
+  antic; tancar l'informe en aquest punt hi escriuria un valor que el metge ha corregit.
 
 La màquina treballa sobre el ``dict`` i la ``list`` que rep (p. ex. ``Session.findings`` i
 ``Session.audit`` de R1): substitueix cada ``Finding`` per una còpia nova, no el muta.
@@ -33,6 +35,9 @@ __all__ = ["ReviewStateMachine", "InvalidTransition", "TARGET_STATE"]
 TARGET_STATE: Mapping[str, EstatTroballa] = {
     "acceptar": "acceptada", "corregir": "corregida", "rebutjar": "rebutjada", "no_avaluable": "no_avaluable",
 }
+
+
+_PENDING: frozenset[str] = frozenset({"proposada", "corregida"})
 
 
 class InvalidTransition(ValueError):
@@ -70,11 +75,11 @@ class ReviewStateMachine:
         return self._decisions.get(finding_id)
 
     def pending(self) -> list[Finding]:
-        """Troballes ``proposada``, ordenades per ``id``."""
-        return [self._findings[k] for k in sorted(self._findings) if self._findings[k].estat == "proposada"]
+        """Troballes que encara impedeixen tancar l'informe (``proposada`` i ``corregida``), per ``id``."""
+        return [self._findings[k] for k in sorted(self._findings) if self._findings[k].estat in _PENDING]
 
     def can_close_report(self) -> bool:
-        """``False`` si hi ha alguna troballa ``proposada``."""
+        """``False`` si hi ha alguna troballa ``proposada`` o ``corregida`` (pendent de recàlcul)."""
         return not self.pending()
 
     # ------------------------------------------------------------------ transicions
