@@ -83,3 +83,33 @@ Com executar els tests sense escriure caches:
 ```bash
 python -B -m pytest -q -p no:cacheprovider tests/unit/model
 ```
+
+## Fase 2 · `r4/fingerprint` (`muscledecode/processing/fingerprint/`)
+
+`muscledecode/model/` queda congelat: aquesta fase no hi toca res.
+
+| # | Decisió | Tipus |
+|---|---|---|
+| F1 | `build_fingerprint(study, series, fused, qc, regions, signes, config_sha256, versions)` amb la signatura de la §9.4. Omple els 11 blocs de la §8.7 i crida `validate_fingerprint` abans de retornar. | [FONT §9.4] |
+| F2 | Ampliacions per paraula clau: `referencies={id: cita}`, perquè cada `criteri_ref` es pugui resoldre (la §9.4 no la preveia), i `agregar=True`. | [PROPOSTA] |
+| F3 | **D5:** `FusedLike` i `QCLike` (`protocols.py`) són interfícies estructurals amb els camps de la PROPOSTA §9.2. No s'importa cap codi de R2. | [PROPOSTA] |
+| F4 | **D6:** `signes` pot ser `None`. `attach_signs(fp, signes)` en retorna una còpia amb els signes substituïts, les seves limitacions actualitzades i tot revalidat. | [PROPOSTA] |
+| F5 | **D7:** `build_fingerprint_expert(study, regions, config_sha256, versions)` per a la Ruta C. Només accepta dades amb `origen="expert"`, té les capacitats totes a `false`, deixa constància amb la incidència `sense_motor1` i no fa agregats. | [PROPOSTA] |
+| F6 | El builder **no modifica cap mesura** ni decideix què és avaluable. Les entrades no canvien, i un test ho comprova. | [FONT §8.9] |
+| F7 | `qc.error_orientacio = True` → `FingerprintBuildError`: el cas s'atura i no hi ha fingerprint. | [FONT §9.2, PS 2.5] |
+| F8 | `capacitats` ha de tenir exactament les 7 claus i totes booleanes. Si no, error. | [FONT] |
+| F9 | Les limitacions de `capacitats` van a `no_avaluable[]` només quan el codi és inequívoc. Si falta la seqüència, `SEQUENCIA_ABSENT`; per a `grau_atrofia`, `SENSE_NORMA_REFERENCIA`. Una capacitat fallida per QC (p. ex. `topografia`) no té cap dels 5 codis i es queda a `capacitats` i a `qc.incidencies`. | [PROPOSTA / PENDENT] |
+| F10 | El `detall` de les incidències de R2 es converteix a JSON. Els escalars de numpy passen a Python, `NaN`/`inf` passen a `null` (absent, no 0) i els arrays de més de 16 elements es **rebutgen**, perquè cap dada d'imatge pot anar al JSON. `qc.no_avaluat` de R2 es copia a `qc`. | [PROPOSTA] |
+| F11 | Les regions s'ordenen pel catàleg de `labels.py` (pelvis → peu, D i després E) i els signes, per nom. La sortida és idèntica entre execucions. | [PROPOSTA] |
+| F12 | **Agregats** (`aggregates.py`): `volum` és la suma i `fraccio_area_greix_t1`/`pdff` són la mitjana ponderada pel volum, per compartiment+costat i per estació+costat. Mai es barregen costats. Només es calcula si tots els membres tenen la mesura avaluable amb la mateixa unitat i el mateix origen. Si un membre és `no_avaluable`, l'agregat també ho és, amb el mateix codi. Si falta informació, no s'escriu. No es propaga cap incertesa. | [PROPOSTA] |
+| F13 | `global` i «FF sum» no es calculen perquè la seva definició està pendent. | [PENDENT] |
+| F14 | **Troballes atípiques** (`atypical.py`): asimetria rellevant si \|Δ\| > 2·√(σD²+σE²) en punts de greix, o si \|Δgrau\| ≥ 1. | [FONT §5.12] |
+| F15 | σ = `Mesura.incertesa` de cada costat. Sense incertesa no es marca res (no s'inventa cap σ). Només es comparen la mateixa unitat i el mateix origen, i graus del mateix bloc (mai un derivat amb un d'expert). | [PROPOSTA] |
+| F16 | El Motor 1 no coneix el diagnòstic: es marca `asimetria_rellevant`, no «atípica per a LMNA». | [FONT §6.1] |
+| F17 | La discordança senyal–volum, la hipertròfia i el peu alterat necessiten normes que no tenim i no es generen. | [PENDENT §5.10] |
+
+### Compatibilitat
+
+- **R2:** `FakeFused` i `FakeQC` dels tests reprodueixen els camps de `FusedVolume` i `QCReport` de `r2/fuse-qc`, amb el mateix format (`incidencies` amb `tipus`, `abast`, `efecte` i `detall`, i les 7 capacitats).
+- **R3:** un test construeix el fingerprint de les 16 regions del fantoma (`tools.synthetic.make_phantom`). Al repo se salta (`importorskip`) mentre `tools/` no sigui a la branca, però passa en una còpia temporal amb el codi de `r3/synthetic-phantom`.
+- **R1 (`app`):** l'ordre és `build_fingerprint` → `evaluate_signs(fp)` → `attach_signs(fp, signes)`.
