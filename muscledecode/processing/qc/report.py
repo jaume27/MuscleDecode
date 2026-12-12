@@ -9,9 +9,11 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, Mapping, Optional, Sequence
 
 import numpy as np
+from scipy import ndimage
 
 from ..preproc._geometry import GeometryError, frame_of, seq_name
 from ..preproc.bias import body_mask
+from ..preproc.registration import resample_nearest
 from ..preproc.stations import FusedVolume
 from . import checks
 
@@ -24,15 +26,20 @@ DEFAULT_QC_PARAMS: dict[str, Any] = {
     "ff_min_voxels_cluster_intercanvi": 20,  # PROPOSTA (no definit a [PS])
     "ghost_ratio_saturacio": 2.0,  # PROPOSTA (mapatge ràtio → 0–1 no definit a [PS])
     "marge_cos_px": 3,  # PROPOSTA (marge al voltant del cos per mesurar el fons)
+    "angle_max_talls_oblics_graus": 15.0,  # [PS 2.5]
+    "os_min_area_voxels": 10,  # PROPOSTA (component d'os mínim per tall)
+    "os_min_talls": 3,  # PROPOSTA (talls mínims per estimar l'eix de l'os)
+    "ff_erosio_greix_subcutani_vox": 1,  # PROPOSTA, per analogia amb l'erosió d'1 vòxel de la PDFF (5.8)
 }
 
 _WEIGHTED_FOR_VOLUME = frozenset({"T1", "DIXON_W", "DIXON_F", "DIXON_IP", "DIXON_OP", "DIXON_FF"})
 _TOPOGRAPHY_SEQUENCES = frozenset({"T1", "DIXON_FF"})
 _EDEMA_SEQUENCES = frozenset({"STIR", "T2_MAP"})
+_INPLANE = np.zeros((3, 3, 3), dtype=bool)
+_INPLANE[1] = ndimage.generate_binary_structure(2, 1)
 
 # Comprovacions de [PS 2.5] que aquesta versió no fa (sempre es declaren a `no_avaluat`).
 _NOT_IMPLEMENTED = (
-    {"comprovacio": "talls_oblics", "motiu": "cal l'eix del fèmur/tíbia de la segmentació (pendent)"},
     {"comprovacio": "buits_material", "motiu": "llindar de «senyal nul» i mida mínima no definits a cap font"},
     {"comprovacio": "biaix_n4", "motiu": "depèn de n4_correct (branca següent) i de la definició del 30 %"},
     {"comprovacio": "regio_per_bloc", "motiu": "detecció de la regió anatòmica de cada bloc pendent"},
@@ -70,8 +77,10 @@ def run_qc(
         vols: `ImageVolume` originals, per ``series_uid`` (un per estació).
         fused: volum fusionat de la seqüència base (normalment T1), o ``None``.
         masks: `MuscleMask` per ``id_regio``, en la geometria de ``fused`` (truncament).
-        referencies: màscares de referència de la segmentació en la geometria de ``fused_ff``;
-            fa servir ``"greix_subcutani"`` per a la mediana FF i l'intercanvi greix–aigua.
+        referencies: màscares de referència de la segmentació (`SegmentationResult.referencies`), en
+            la geometria de ``fused`` (o de ``fused_ff`` si ``fused`` és ``None``). Fa servir
+            ``"femur"``/``"tibia"`` (talls oblics) i ``"greix_subcutani"`` (mediana FF i intercanvi
+            greix–aigua; es porta al mapa FF amb el veí més proper, mai al revés).
         fused_ff: mapa FF fusionat (``weighted=False``), si n'hi ha.
         phase_axis: direcció de codificació de fase per ``series_uid`` (``"y"`` o ``"x"``), si `io`
             la coneix; si no, el ghosting es mesura en la direcció pitjor.
@@ -145,10 +154,12 @@ def run_qc(
         no_eval.append({"comprovacio": "truncament", "motiu": "sense màscares o sense volum fusionat"})
     else:
         image = np.asarray(fused.volume.data)
+        maps = checks.nodata_maps(image)
         for id_regio, mask in masks.items():
             if getattr(mask, "estat", "ok") == "no_identificable":
                 continue
-            t = checks.mask_truncation(np.asarray(mask.data), image)
+            _check_same_grid(mask, fused.volume, f"la màscara {id_regio}")
+            t = checks.mask_truncation(np.asarray(mask.data), image, maps)
             if t.buida:
                 incid.append(_inc("mascara_buida", id_regio, "res a mesurar per a aquesta regió"))
             elif t.en_pla or t.en_z:
@@ -160,6 +171,34 @@ def run_qc(
                         en_pla=t.en_pla,
                         en_z=t.en_z,
                         talls=t.talls,
+                    )
+                )
+
+    # --- Talls oblics (eix de l'os vs normal del tall) ---------------------------------------------
+    refs = dict(referencies or {})
+    ref_vol = fused if fused is not None else fused_ff
+    bones = [b for b in ("femur", "tibia") if b in refs]
+    if not bones or ref_vol is None:
+        no_eval.append({"comprovacio": "talls_oblics", "motiu": "cal referencies['femur'] o ['tibia'] de la segmentació"})
+    for b in bones:
+        ref_shape = np.shape(ref_vol.volume.data)
+        if np.shape(refs[b]) != ref_shape:
+            raise ValueError(f"referencies['{b}'] ha de tenir la geometria del volum fusionat {ref_shape}")
+        for res in checks.bone_axis_angles(
+            refs[b], ref_vol.volume.geometry.affine_ras, int(p["os_min_area_voxels"]), int(p["os_min_talls"])
+        ):
+            abast = f"{b}.{res['lateralitat']}"
+            if res["angle_graus"] is None:
+                no_eval.append({"comprovacio": "talls_oblics", "abast": abast, "motiu": f"només {res['n_talls']} talls amb os"})
+                continue
+            metrics.setdefault("eix_os", {})[abast] = res
+            if res["angle_graus"] > p["angle_max_talls_oblics_graus"]:
+                incid.append(
+                    _inc(
+                        "talls_oblics",
+                        abast,
+                        "cal reformatar perpendicular a l'os abans de mesurar àrees (reformatació pendent)",
+                        **res,
                     )
                 )
 
@@ -178,11 +217,20 @@ def run_qc(
             incid.append(
                 _inc("rang_fisic_ff", uid, "error d'escala: s'atura el càlcul de PDFF", minim=r.minim, maxim=r.maxim, fraccio_fora_rang=r.fraccio_fora_rang)
             )
-    sat = (referencies or {}).get("greix_subcutani")
+    sat = refs.get("greix_subcutani")
     if fused_ff is not None and sat is not None:
         ff = np.asarray(fused_ff.volume.data, dtype=np.float32)
-        if np.shape(sat) != ff.shape:
+        if fused is not None:  # la màscara viatja cap al mapa (veí més proper), mai el mapa cap a la màscara
+            if np.shape(sat) != np.shape(fused.volume.data):
+                raise ValueError("referencies['greix_subcutani'] ha de tenir la geometria de fused")
+            sat = resample_nearest(np.asarray(sat, bool), fused.volume.geometry, fused_ff.volume.geometry, ff.shape, fill=False)
+        elif np.shape(sat) != ff.shape:
             raise ValueError("referencies['greix_subcutani'] ha de tenir la geometria de fused_ff")
+        # Erosió en pla a la graella del mapa: la vora del greix subcutani té volum parcial amb el fons
+        # i amb la fàscia (més com més gros és el vòxel del mapa) i donaria falsos intercanvis.
+        n_ero = int(p["ff_erosio_greix_subcutani_vox"])
+        if n_ero > 0:
+            sat = ndimage.binary_erosion(np.asarray(sat, bool), structure=_INPLANE, iterations=n_ero)
         med = checks.ff_subcutaneous_median(ff, sat)
         mlo, mhi = p["ff_mediana_greix_subcutani"]
         if med is None or not (mlo <= med <= mhi):
@@ -237,6 +285,21 @@ def _topography_ok(fv: FusedVolume, by_uid: Mapping[str, Any], p: Mapping[str, A
         if gruix is None or gruix > p["gruix_max_topografia_mm"]:
             return False
     return True
+
+
+def _check_same_grid(mask: Any, volume: Any, what: str) -> None:
+    """Les màscares han d'estar a la graella del volum fusionat: mateixa forma i, si porten geometria,
+    mateixa afí."""
+    hint = f"{what} no és a la graella del volum fusionat: passa-la abans per mask_to_geometry"
+    if np.shape(mask.data) != np.shape(volume.data):
+        raise ValueError(f"{hint} (forma {np.shape(mask.data)} ≠ {np.shape(volume.data)})")
+    geometry = getattr(mask, "geometry", None)
+    if geometry is None:
+        return
+    a = np.asarray(getattr(geometry, "affine_ras", None), dtype=np.float64)
+    b = np.asarray(volume.geometry.affine_ras, dtype=np.float64)
+    if a.shape != (4, 4) or not np.allclose(a, b, atol=1e-4):
+        raise ValueError(f"{hint} (afí diferent)")
 
 
 def _inc(tipus: str, abast: str, efecte: str, **detall: Any) -> dict:

@@ -97,20 +97,41 @@ class TruncationResult:
     talls: tuple[int, int] | None
 
 
-def mask_truncation(mask: np.ndarray, image: np.ndarray) -> TruncationResult:
-    """Comprova si una màscara de múscul toca la vora del FOV (en pla o en z)."""
+def nodata_maps(image: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """``(sense_dades_en_pla, tall_buit)`` d'un volum fusionat. Es calcula un sol cop per volum."""
+    nodata = ~np.isfinite(image)
+    empty_slice = nodata.all(axis=(1, 2))  # buits de cobertura: compten com a vora en z, no en pla
+    return nodata & ~empty_slice[:, None, None], empty_slice
+
+
+def mask_truncation(
+    mask: np.ndarray, image: np.ndarray, maps: Optional[tuple[np.ndarray, np.ndarray]] = None
+) -> TruncationResult:
+    """Comprova si una màscara de múscul toca la vora del FOV (en pla o en z).
+
+    ``maps`` és el resultat de `nodata_maps(image)`, per no recalcular-lo per a cada màscara.
+    """
     m = np.asarray(mask, dtype=bool)
     if m.shape != image.shape:
         raise ValueError(f"la màscara {m.shape} no té la geometria del volum {image.shape}")
     if not m.any():
         return TruncationResult(True, False, False, None)
-    nodata = ~np.isfinite(image)
-    border = m[:, 0, :].any() or m[:, -1, :].any() or m[:, :, 0].any() or m[:, :, -1].any()
-    touches_nodata = bool((ndimage.binary_dilation(m, structure=_INPLANE) & nodata).any())
+    nodata_inplane, empty_slice = maps if maps is not None else nodata_maps(image)
+    # Tot es calcula dins de la caixa de la màscara (+1 vòxel en pla): cost O(caixa), no O(volum).
     zs = np.flatnonzero(m.any(axis=(1, 2)))
+    ys = np.flatnonzero(m.any(axis=(0, 2)))
+    xs = np.flatnonzero(m.any(axis=(0, 1)))
+    border = ys[0] == 0 or ys[-1] == m.shape[1] - 1 or xs[0] == 0 or xs[-1] == m.shape[2] - 1
+    box = np.s_[zs[0] : zs[-1] + 1, max(ys[0] - 1, 0) : ys[-1] + 2, max(xs[0] - 1, 0) : xs[-1] + 2]
+    touches_nodata = bool((ndimage.binary_dilation(m[box], structure=_INPLANE) & nodata_inplane[box]).any())
     k0, k1 = int(zs[0]), int(zs[-1])
-    empty_slice = nodata.all(axis=(1, 2))
-    en_z = k0 == 0 or k1 == m.shape[0] - 1 or bool(empty_slice[k0 - 1]) or bool(empty_slice[k1 + 1])
+    en_z = (
+        k0 == 0
+        or k1 == m.shape[0] - 1
+        or bool(empty_slice[zs].any())  # la màscara travessa (o és dins d') un buit
+        or bool(empty_slice[k0 - 1])
+        or bool(empty_slice[k1 + 1])
+    )
     return TruncationResult(False, bool(border or touches_nodata), bool(en_z), (k0, k1))
 
 
@@ -155,3 +176,47 @@ def fat_water_swap_clusters(ff: np.ndarray, subcutaneous: np.ndarray, threshold:
             continue
         clusters.append({"talls": (int(sl[0].start), int(sl[0].stop - 1)), "n_voxels": int(sizes[lab])})
     return clusters
+
+
+def bone_axis_angles(
+    bone: np.ndarray, affine: np.ndarray, min_area_voxels: int = 10, min_slices: int = 3
+) -> list[dict]:
+    """Angle entre l'eix llarg d'un os (fèmur o tíbia) i la normal del tall, per costat.
+
+    Per a cada tall i cada costat (signe de la coordenada RAS x, mai l'índex de columna) es pren el
+    centroide en mm del component connex més gran de la màscara d'os. L'eix és la direcció principal
+    (PCA) dels centroides. Retorna ``{"lateralitat", "angle_graus", "n_talls"}`` per a cada costat amb
+    almenys ``min_slices`` talls; si en té menys, ``angle_graus`` és ``None``.
+    """
+    bone = np.asarray(bone, dtype=bool)
+    affine = np.asarray(affine, dtype=np.float64)
+    normal = affine[:3, 2] / np.linalg.norm(affine[:3, 2])
+    centroids: dict[str, list[np.ndarray]] = {"D": [], "E": []}
+    for k in np.flatnonzero(bone.any(axis=(1, 2))):
+        labels, n = ndimage.label(bone[k])
+        if n == 0:
+            continue
+        sizes = np.bincount(labels.ravel(), minlength=n + 1)
+        best: dict[str, tuple[int, np.ndarray]] = {}
+        for lab in range(1, n + 1):
+            if sizes[lab] < min_area_voxels:
+                continue
+            j, i = np.nonzero(labels == lab)
+            ras = affine @ np.array([i.mean(), j.mean(), float(k), 1.0])
+            side = "D" if ras[0] > 0 else "E"
+            if side not in best or sizes[lab] > best[side][0]:
+                best[side] = (int(sizes[lab]), ras[:3])
+        for side, (_, c) in best.items():
+            centroids[side].append(c)
+    out = []
+    for side, pts in centroids.items():
+        if not pts:
+            continue
+        if len(pts) < min_slices:
+            out.append({"lateralitat": side, "angle_graus": None, "n_talls": len(pts)})
+            continue
+        p = np.asarray(pts)
+        axis = np.linalg.svd(p - p.mean(axis=0), full_matrices=False)[2][0]
+        cosang = abs(float(axis @ normal))
+        out.append({"lateralitat": side, "angle_graus": float(np.degrees(np.arccos(min(cosang, 1.0)))), "n_talls": len(pts)})
+    return out
