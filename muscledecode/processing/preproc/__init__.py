@@ -1,0 +1,15 @@
+"""R2 · Preprocessament: fusió d'estacions, màscara de cos i pas de màscares entre geometries
+(secció 9.2 del document mestre)."""
+
+from .bias import body_mask
+from .registration import mask_to_geometry, resample_nearest
+from .stations import FusedVolume, StationFusionError, fuse_stations
+
+__all__ = [
+    "FusedVolume",
+    "StationFusionError",
+    "body_mask",
+    "fuse_stations",
+    "mask_to_geometry",
+    "resample_nearest",
+]
