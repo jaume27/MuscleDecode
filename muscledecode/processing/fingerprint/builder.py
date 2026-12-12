@@ -221,12 +221,21 @@ def _capacity_limitations(caps: Mapping[str, bool], series: Sequence[SeriesInfo]
 
 
 def _sorted_regions(regions: Iterable[RegionObservation]) -> list[RegionObservation]:
+    # Contracte H3 (JR-9): el diccionari de `observacions_regions` es recorreria per les claus.
+    if isinstance(regions, Mapping):
+        raise FingerprintBuildError(
+            "regions és un diccionari: recórrer-lo donaria les claus (id_regio), no les observacions. "
+            "Passa list(per_id.values()) amb les escales ja aplicades (contracte H3)")
+    if isinstance(regions, (str, bytes, RegionObservation)) or not isinstance(regions, Iterable):
+        raise FingerprintBuildError(f"regions ha de ser una llista de RegionObservation, no {type(regions).__name__}")
     regs = list(regions)
     if not regs:
         raise FingerprintBuildError("cal almenys una regió")
-    for r in regs:
+    for i, r in enumerate(regs):
         if not isinstance(r, RegionObservation):
-            raise FingerprintBuildError("regions ha de contenir RegionObservation")
+            pista = " (sembla una clau id_regio: passa list(per_id.values()))" if isinstance(r, str) else ""
+            raise FingerprintBuildError(
+                f"regions ha de contenir RegionObservation: regions[{i}] és {type(r).__name__}{pista}")
     order = {rid: i for i, rid in enumerate(labels.all_region_ids())}
     # Músculs desconeguts al final (el validador els rebutjarà amb un missatge clar).
     return sorted(regs, key=lambda r: (order.get(r.id_regio, len(order)), r.id_regio))
