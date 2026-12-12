@@ -51,3 +51,12 @@ grading:
 # R1 · JO-4. Desar l'informe final en PDF (única escriptura al disc). Claus = DEFAULTS_INFORME.
 informe:
   exportacio_autoritzada: false            # Sintètics sempre; casos clínics només amb autorització explícita de l'organització
+
+# R2 · PO-14. MuscleMap com a font de contorns per múscul quan no n'hi ha d'experts (ruta A, opcional).
+# Resposta de treball a Q3/Q4 (docs/r2_viabilitat_segmentacio.md §7). Claus = DEFAULTS_MUSCLEMAP.
+# Mai es descarrega res: els pesos els instal·la l'organització i se n'anota el SHA-256.
+musclemap:
+  model: null                              # ruta al .pth (el .json al costat); null = desactivat
+  sha256: null                             # SHA-256 autoritzat dels pesos (obligatori amb model)
+  dispositiu: cpu                          # PROPOSTA Q3: només CPU
+  solapament: 0.9                          # com mm_segment -s 90
