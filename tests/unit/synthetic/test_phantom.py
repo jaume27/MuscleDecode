@@ -13,8 +13,8 @@ from tools.synthetic import phantom as ph
 
 CLAUS_VERITAT = {
     "versio", "fraccio_area_greix", "fraccio_mascara", "fraccio_per_tall", "patro", "pendent_z",
-    "centre_ras_mm", "etiquetes", "truncat", "mapa_greix", "senyal_ideal", "referencies", "biaix",
-    "sigma_soroll", "intensitats", "parametres",
+    "centre_ras_mm", "etiquetes", "truncat", "truncat_z", "talls", "mapa_greix", "senyal_ideal",
+    "referencies", "biaix", "sigma_soroll", "intensitats", "parametres",
 }
 
 
@@ -73,7 +73,7 @@ def test_veritat_te_totes_les_claus(net):
     assert set(ver) == CLAUS_VERITAT
     assert ver["versio"] == VERSIO
     for clau in ("fraccio_area_greix", "fraccio_mascara", "fraccio_per_tall", "patro", "pendent_z",
-                 "centre_ras_mm", "etiquetes", "truncat", "mapa_greix"):
+                 "centre_ras_mm", "etiquetes", "truncat", "truncat_z", "talls", "mapa_greix"):
         assert set(ver[clau]) == set(masks), clau
 
 

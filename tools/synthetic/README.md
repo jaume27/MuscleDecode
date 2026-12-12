@@ -33,6 +33,7 @@ img, mascares, veritat = make_phantom(seed=1, muscles=m)
 | Músculs | recte femoral, vast lateral, vast medial, sartori, gràcil, adductor major, semitendinós, bíceps femoral cap llarg (×2 costats) |
 | Patrons de greix | `homogeni`, `periferic`, `central`, `estriat`, `focal` |
 | Gradient | `PhantomMuscle.pendent_z`: fracció que canvia de proximal a distal |
+| Extensió en z | `PhantomMuscle.talls = (k0, k1)` o `default_thigh_muscles(talls=(k0, k1))`: el múscul només és als talls k0 ≤ k < k1 (v0.3). Per defecte ocupa tots els talls i, per tant, toca el primer i el darrer (el QC de R2 ho marca com a truncament en z) |
 | Volum parcial | supermostreig en pla (×4) i mitjana per blocs |
 | Biaix | multiplicatiu, `lineal` o `radial`, amplitud configurable |
 | Soroll | Rician (per defecte) o gaussià |
@@ -71,12 +72,14 @@ Les entrades invàlides donen `ValueError` amb un missatge clar (no s'ignoren en
 |---|---|
 | `fraccio_area_greix` | Fracció d'àrea de greix exacta (alta resolució) per múscul |
 | `fraccio_mascara` | La mateixa fracció vista des de la màscara de baixa resolució |
-| `fraccio_per_tall` | Fracció per tall (canvia si hi ha `pendent_z`) |
+| `fraccio_per_tall` | Fracció per tall (canvia si hi ha `pendent_z`; NaN als talls on el múscul no hi és) |
 | `mapa_greix` | Fracció de greix per vòxel, volum parcial inclòs, 0 fora del múscul |
 | `senyal_ideal` | Imatge sense biaix ni soroll |
 | `biaix` | Camp multiplicatiu aplicat |
 | `referencies` | `fons` i `greix_subcutani` (estrictes, sense volum parcial), `greix_intermuscular`, `femur`, `cos` |
-| `truncat` | Si cada múscul toca la vora del FOV |
+| `truncat` | Si cada múscul toca la vora del FOV en pla |
+| `truncat_z` | Si cada múscul és al primer o al darrer tall |
+| `talls` | (k0, k1) efectiu de cada múscul |
 | `patro`, `pendent_z`, `centre_ras_mm`, `etiquetes` | Configuració de cada múscul |
 | `sigma_soroll`, `intensitats`, `parametres`, `versio` | Paràmetres efectius |
 
@@ -84,7 +87,7 @@ Tots els arrays retornats (imatge, màscares i veritat) són de **només lectura
 
 ## Limitacions
 
-- Disposició esquemàtica, no anatòmica. Els músculs no s'estrenyen al llarg de z.
+- Disposició esquemàtica, no anatòmica. Els músculs no s'estrenyen al llarg de z (només apareixen o desapareixen amb `talls`).
 - L'espai entre músculs és greix: la vora dels músculs té volum parcial amb greix (efecte real que infla l'índex perifèric; útil per provar la banda *b* de la secció 5.9).
 - Per a les màscares de veritat es fa servir `font="expert"` (el contracte no té cap valor «sintètic»).
 
@@ -106,6 +109,7 @@ python -m pytest tests/unit/synthetic -q        # ~210 tests, ~15 s
 | `test_patterns.py` | Perifèric/central (bandes EDT), periodicitat de l'estriat, focal = un sol focus, homogeni dispers |
 | `test_signal.py` | Barreja múscul–greix, volum parcial, biaix lineal/radial, estadística Rician i gaussiana, escala |
 | `test_validation.py` | Tots els errors d'entrada, FOV petit, truncament |
+| `test_extensio_z.py` | Músculs que comencen i acaben dins del volum (`talls`), truncament en z |
 | `test_safety_and_properties.py` | No escriu al disc ni obre xarxa (audit hook en un procés net); 15 configuracions aleatòries |
 
 Dependències: `numpy`, `scipy`, `pytest`.
