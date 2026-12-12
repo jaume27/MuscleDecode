@@ -226,6 +226,8 @@ class SliceViewer(QFrame):
         self.info.setText("Vista buida: clica-la i tria una sèrie a l'esquerra")
 
     def set_volume(self, data: np.ndarray, affine: np.ndarray, title: str = "", pseudonim: str = "") -> None:
+        # Els contorns del volum anterior poden tenir una altra graella.
+        self._masks, self._visible = {}, set()
         self._data, self._affine = np.asarray(data), np.asarray(affine, dtype=float)
         self._title, self._pseudonim = title, pseudonim
         nz = self._data.shape[0]

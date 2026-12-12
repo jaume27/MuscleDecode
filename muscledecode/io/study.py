@@ -23,13 +23,16 @@ from muscledecode.io.dicom.orientation import (
     slice_frame,
     to_closest_canonical,
 )
+from muscledecode.io.dicom.contrast import INDEX_MIN_T1, descripcio_diu_t1, index_greix_subcutani
 from muscledecode.io.dicom.reader import is_dicom_file, read_slice
-from muscledecode.io.dicom.sequence import classify_sequence
+from muscledecode.io.dicom.sequence import admet_reserva_t1, classify_sequence
 from muscledecode.io.dicom.sorting import (
     BlockInfo,
+    Z_OVERLAP_FRAC,
     SortingError,
     body_area_profile,
     classify_overlaps,
+    overlap_fraction,
     sort_by_normal,
 )
 
@@ -125,7 +128,16 @@ class _Built:
     step_mm: float
     rescale: tuple[float, float]
     rescale_variable: bool
-    gruix_absent: bool
+    gruix_mm: Optional[float]
+    posicio_absent: bool = False                     # PatientPosition buit (anonimitzat)
+    sequencia_reserva: Optional[tuple[str, str]] = None   # (codi, detall) si la decideix contrast.py
+    transformacions: list[str] = field(default_factory=list)
+
+
+def _gruix(h: dict[str, Any]) -> Optional[float]:
+    """`SliceThickness` en mm, o None si falta o és ≤ 0 (l'anonimització el posa a 0)."""
+    g = _float(h, "SliceThickness")
+    return g if g is not None and g > 0 else None
 
 
 def _float(h: dict[str, Any], key: str) -> Optional[float]:
@@ -155,8 +167,12 @@ def _build_volume(group: SliceGroup) -> _Built:
             raise SortingError("GEOMETRIA_ABSENT", "un sol tall sense SpacingBetweenSlices ni SliceThickness")
     talls = [group.talls[i] for i in order]
 
-    positions_pp = {str(r.header.get("PatientPosition", "")).upper() for r in talls}
-    if len(positions_pp) != 1 or next(iter(positions_pp)) not in PATIENT_POSITIONS:
+    positions_pp = {str(r.header.get("PatientPosition") or "").strip().upper() for r in talls}
+    # Buit a tots els talls (anonimitzat): l'afí surt igual d'IOP/IPP, que són coordenades del
+    # pacient; només es perd la comprovació creuada. S'obre amb POSICIO_PACIENT_ABSENT.
+    # Desconegut o diferent dins de la sèrie: continua aturant el cas (falla en tancat).
+    posicio_absent = positions_pp == {""}
+    if not posicio_absent and (len(positions_pp) != 1 or next(iter(positions_pp)) not in PATIENT_POSITIONS):
         raise StudyReadError(
             "ORIENTACIO",
             "PatientPosition absent, desconegut o diferent dins d'una sèrie: no es pot verificar "
@@ -175,17 +191,37 @@ def _build_volume(group: SliceGroup) -> _Built:
                 for r in talls}
     header = dict(first)
     header["EchoTimes"] = list(group.echo_times_serie)
+    gruixos = {_gruix(r.header) for r in talls}
+    sequence = classify_sequence(header)
+    reserva = None
+    if (sequence is SequenceClass.DESCONEGUDA and original[2] in "SI"
+            and descripcio_diu_t1(header.get("SeriesDescription"))
+            and admet_reserva_t1(header) and all(admet_reserva_t1(r.header) for r in talls)):
+        ps = header.get("PixelSpacing") or [float("nan")] * 2
+        idx = index_greix_subcutani(data_c, float(np.sqrt(float(ps[0]) * float(ps[1]))))
+        if idx is not None and idx >= INDEX_MIN_T1:
+            sequence = SequenceClass.T1
+            reserva = ("SEQUENCIA_PER_DESCRIPCIO",
+                       f"les etiquetes no decideixen (TR/TE/TI absents o a 0): descripció «T1» i índex de "
+                       f"greix subcutani {idx:.2f} ≥ {INDEX_MIN_T1}")
+        else:
+            reserva = ("SEQUENCIA_NO_VERIFICADA",
+                       "la descripció diu T1, però el contrast no ho confirma "
+                       f"(índex de greix subcutani {'no mesurable' if idx is None else f'{idx:.2f}'} "
+                       f"< {INDEX_MIN_T1}): es deixa DESCONEGUDA")
     return _Built(
         data=data_c,
         affine=affine_c,
         orientacio_original=original,
         patient_position=next(iter(positions_pp)),
         header=header,
-        sequence=classify_sequence(header),
+        sequence=sequence,
         step_mm=float(step),
         rescale=sorted(rescales)[0],
         rescale_variable=len(rescales) > 1,
-        gruix_absent=_float(first, "SliceThickness") is None,
+        gruix_mm=gruixos.pop() if len(gruixos) == 1 else None,
+        posicio_absent=posicio_absent,
+        sequencia_reserva=reserva,
     )
 
 
@@ -204,6 +240,80 @@ def _parse_age(values: set[str]) -> Optional[float]:
 # ---------------------------------------------------------------------------------------------
 # Llegir un estudi
 # ---------------------------------------------------------------------------------------------
+
+def _encadena_blocs(built: list[_Built], same: list[int], blocks: list[BlockInfo],
+                    repeated: list[tuple[int, int]], n_ref: np.ndarray,
+                    incidencies: list[ReadIncidence], uids: list[str]) -> set[int]:
+    """Blocs amb la z reiniciada: els encadena per continuïtat anatòmica.
+
+    Mateixa lògica que `visor_casos.py` (P12): els blocs repetits van junts; l'ordre de cap a peus
+    és el que fa més semblant la secció del cos al final d'un bloc i a l'inici del següent
+    (|log(àrea_inici_següent / àrea_final_anterior)|, + 0,1 si el següent té més secció mitjana
+    que l'anterior × 1,3: el tronc té més secció que les cames). Fins a 6 grups es proven totes les
+    permutacions. En cas d'empat o de més grups es manté el bloqueig. Cada bloc va just a sota
+    de l'anterior, al mateix espaiat: **la z entre blocs és estimada**. Es mou l'afí (traslació al
+    llarg de la normal), mai les dades, i queda a `transformacions` i a la incidència `Z_ENCADENADA`.
+
+    Retorna els índexs (dins de `same`) que s'han encadenat.
+    """
+    import math
+    from itertools import permutations
+
+    n = n_ref / np.linalg.norm(n_ref)
+    pare = list(range(len(same)))
+
+    def arrel(k: int) -> int:
+        while pare[k] != k:
+            k = pare[k]
+        return k
+
+    for a, c in repeated:
+        pare[arrel(c)] = arrel(a)
+    grups: dict[int, list[int]] = defaultdict(list)
+    for k in range(len(same)):
+        grups[arrel(k)].append(k)
+    grups_l = list(grups.values())
+    if not 2 <= len(grups_l) <= 6:
+        return set()
+
+    def extrems(k: int) -> tuple[float, float, float, float, float]:
+        b = blocks[k]
+        area = b.area_mm2[::-1]                       # de cap a peus (z decreixent)
+        kk = max(1, min(3, len(area) // 4))
+        top = float(b.z_mm.max() + b.step_mm / 2)
+        bottom = float(b.z_mm.min() - b.step_mm / 2)
+        return float(area[:kk].mean()), float(area[-kk:].mean()), float(area.mean()), top, bottom
+
+    info = [extrems(g[0]) for g in grups_l]
+    def cost(perm) -> float:
+        c = 0.0
+        for a, b in zip(perm, perm[1:]):
+            c += abs(math.log(max(info[b][0], 1.0) / max(info[a][1], 1.0)))
+            if info[b][2] > info[a][2] * 1.3:
+                c += 0.1
+        return c
+
+    candidats = sorted((cost(p), p) for p in permutations(range(len(grups_l))))
+    if math.isclose(candidats[0][0], candidats[1][0], abs_tol=1e-9):
+        return set()
+    ordre = candidats[0][1]
+
+    cursor = None
+    for pos, g in enumerate(ordre, start=1):
+        off = 0.0 if cursor is None else cursor - info[g][3]
+        cursor = info[g][4] + off
+        for k in grups_l[g]:
+            b = built[same[k]]
+            if off != 0.0:
+                b.affine = np.array(b.affine, dtype=float, copy=True)
+                b.affine[:3, 3] += off * n
+            b.transformacions.append(f"z_encadenada(posicio={pos}/{len(ordre)}, desplacament_mm={off:+.1f})")
+            incidencies.append(ReadIncidence(
+                "Z_ENCADENADA", uids[same[k]],
+                f"z reiniciada entre blocs: bloc {pos} de {len(ordre)} de cap a peus per continuïtat de la "
+                f"secció del cos; posició en z entre blocs estimada (desplaçament {off:+.1f} mm)"))
+    return set(range(len(same)))
+
 
 def read_study_detailed(ref: StudyRef) -> StudyReadResult:
     """Com `read_study`, però retorna també incidències, sèries repetides i recomptes."""
@@ -272,6 +382,13 @@ def read_study_detailed(ref: StudyRef) -> StudyReadResult:
                 blocks.append(BlockInfo(z_mm=z[o], step_mm=b.step_mm,
                                         area_mm2=body_area_profile(b.data, px)[o]))
             r, rep, und = classify_overlaps(blocks)
+            # No desplacem estacions independents, mapes ni adquisicions no axials.
+            if (len(r) == len(same) and not und and built[ref_i].sequence is SequenceClass.T1
+                    and all(built[i].orientacio_original[2] in "SI" for i in same)
+                    and all(np.any(b.area_mm2 > 0) for b in blocks)
+                    and all(overlap_fraction(a, b) > Z_OVERLAP_FRAC
+                            for j, a in enumerate(blocks) for b in blocks[:j])):
+                r = r - _encadena_blocs(built, same, blocks, rep, n_ref, incidencies, uids)
             restart.update(same[k] for k in r)
             repeated.extend((uids[same[a]], uids[same[c]]) for a, c in rep)
             for k in sorted(und):
@@ -294,7 +411,7 @@ def read_study_detailed(ref: StudyRef) -> StudyReadResult:
             # C8: el gruix surt de SliceThickness i la separació de les posicions; mai es copia
             # l'un a l'altre. Sense SliceThickness queda None: el QC de R2 ho tracta com a
             # desconegut (topografia=False), que és el comportament segur.
-            gruix_tall_mm=_float(h, "SliceThickness"),
+            gruix_tall_mm=b.gruix_mm,
             separacio_talls_mm=b.step_mm,
             rescale=b.rescale,
             z_reinicia=i in restart,
@@ -303,13 +420,20 @@ def read_study_detailed(ref: StudyRef) -> StudyReadResult:
                         orientacio_original=b.orientacio_original, patient_position=b.patient_position)
         data = b.data
         data.flags.writeable = False
-        volumes[uid] = ImageVolume(data=data, geometry=geom, series=info, es_original=True)
+        volumes[uid] = ImageVolume(data=data, geometry=geom, series=info, es_original=True,
+                                   transformacions=list(b.transformacions))
         series.append(info)
         if b.rescale_variable:
             incidencies.append(ReadIncidence("RESCALE_VARIABLE", uid,
                                              "RescaleSlope/Intercept diferents entre talls (aplicats tall a tall)"))
-        if b.gruix_absent:
-            incidencies.append(ReadIncidence("GRUIX_ABSENT", uid, "sense SliceThickness: gruix desconegut (None)"))
+        if b.gruix_mm is None:
+            incidencies.append(ReadIncidence("GRUIX_ABSENT", uid,
+                                             "SliceThickness absent, no positiu o variable: gruix desconegut"))
+        if b.posicio_absent:
+            incidencies.append(ReadIncidence("POSICIO_PACIENT_ABSENT", uid,
+                                             "PatientPosition buit: l'orientació surt d'IOP/IPP sense comprovació creuada"))
+        if b.sequencia_reserva is not None:
+            incidencies.append(ReadIncidence(b.sequencia_reserva[0], uid, b.sequencia_reserva[1]))
         if i in restart:
             incidencies.append(ReadIncidence("Z_REINICIA", uid,
                                              "z solapada amb un altre bloc de la mateixa seqüència i anatomia diferent"))

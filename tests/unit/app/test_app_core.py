@@ -89,6 +89,7 @@ def test_default_config_hash_and_values_match_code():
     qc, fus = validated_sections(c)
     assert qc == {k: DEFAULT_QC_PARAMS[k] for k in qc} and set(qc) == set(DEFAULT_QC_PARAMS)
     assert fus == {"z_tol_frac": 0.25, "motion_threshold_vox": 1.0}
+    assert c.section("fusio_t1_anonimitzat") == {"z_tol_frac": 0.5, "orient_tol": 0.02}
     with pytest.raises(TypeError):
         c.data["qc"]["marge_cos_px"] = 9       # la configuració carregada és immutable
 
@@ -362,7 +363,8 @@ def test_analysis_without_study_is_refused(app_ctx):
         RunAnalysis(s, b).execute()
 
 
-def test_z_restart_study_reports_failure_without_crashing(app_ctx, tmp_path):
+def test_z_restart_study_is_chained_and_fused(app_ctx, tmp_path):
+    """P12: blocs amb la z reiniciada s'encadenen a `io` (Z_ENCADENADA) i la fusió els accepta."""
     pytest.importorskip("pydicom")
     sys.path.insert(0, str(ARREL / "tests" / "unit" / "io"))
     from dicom_factory import SeriesSpec, phantom_uint16, write_series
@@ -374,11 +376,34 @@ def test_z_restart_study_reports_failure_without_crashing(app_ctx, tmp_path):
     s, b, rec = app_ctx
     OpenStudy(s, b).execute(StudyRef("estudi_01", tmp_path / "cas"))
     RunAnalysis(s, b).execute()
-    fusio = next(st for st in s.analisi if st["pas"] == "fusio_T1" and st["estat"] == "error")
-    assert fusio["detall"].startswith("Z_REINICIA")
-    fin = rec.events[-1]
-    assert s.qc is None and not fin.ok and fin.estat == "fallida" and fin.pas == "fusio_T1"
-    assert fin.motiu.startswith("Z_REINICIA") and s.findings == {}
+    assert sum(i.codi == "Z_ENCADENADA" for i in s.incidencies_lectura) == 2
+    assert any(st["pas"] == "fusio_T1" and st["estat"] == "fet" for st in s.analisi)
+    assert s.fused["T1"].volume.data.shape[0] == 12 and s.qc is not None
+    assert any("Z_ENCADENADA" in st["detall"] for st in s.analisi)
+    assert rec.events[-1].pas != "fusio_T1"
+
+
+def test_repeated_series_keeps_the_widest_fov(app_ctx, tmp_path):
+    """Si hi ha repeticions es fusiona només la de més cobertura en pla, i queda registrat."""
+    pytest.importorskip("pydicom")
+    sys.path.insert(0, str(ARREL / "tests" / "unit" / "io"))
+    from dicom_factory import SeriesSpec, phantom_uint16, write_series
+    from tools.synthetic import make_phantom
+    img, _, _ = make_phantom(seed=0, shape=(8, 128, 224))
+    ph = phantom_uint16(img)
+    write_series(tmp_path / "cas" / "tibia", SeriesSpec(data=ph[2:8], step_mm=-8.4), seed=1)
+    write_series(tmp_path / "cas" / "tibia-2", SeriesSpec(data=ph[2:8, :, 8:-8], step_mm=-8.4), seed=2)
+    s, b, rec = app_ctx
+    OpenStudy(s, b).execute(StudyRef("estudi_01", tmp_path / "cas"))
+    assert len(s.series_repetides) == 1
+    RunAnalysis(s, b).execute()
+    pas = next(st for st in s.analisi if st["pas"] == "series_repetides")
+    estreta = min(s.volumes, key=lambda u: s.volumes[u].data.shape[2])
+    assert pas["estat"] == "fet" and pas["detall"].startswith(f"{estreta} exclosa")
+    assert any(st["pas"] == "fusio_T1" and st["estat"] == "fet" for st in s.analisi)
+    assert len(s.fused["T1"].estacions) == 1
+    assert estreta in s.volumes and estreta not in s.qc.metriques
+    assert all(ev.percent <= 100.0 for ev in rec.events if hasattr(ev, "percent"))
 
 
 def test_optional_stage_lookup():
@@ -393,3 +418,35 @@ def test_app_does_not_import_qt():
     out = executa_python_net(code, timeout=120)   # mateixos camins que pytest (C17)
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip() == "[]"
+
+
+@pytest.mark.parametrize("anonim", [False, True])
+def test_desalineacio_en_z_nomes_amb_t1_de_reserva(app_ctx, tmp_path, anonim):
+    pytest.importorskip("pydicom")
+    sys.path.insert(0, str(ARREL / "tests" / "unit" / "io"))
+    from dicom_factory import SeriesSpec, phantom_uint16, write_series
+    from tools.synthetic import make_phantom
+    img, _, _ = make_phantom(seed=0, shape=(12, 128, 224))
+    ph = phantom_uint16(img)
+    tags = dict(tr=0, te=0, ti=0, patient_position=None, slice_thickness=0) if anonim else {}
+    for i, z in enumerate([0, -6 * 8.4 - 3.5]):
+        write_series(tmp_path / str(i), SeriesSpec(data=ph[i*6:i*6+6], step_mm=-8.4,
+                     centre_lps=(0, 0, z), **tags), seed=i)
+    s, b, rec = app_ctx
+    OpenStudy(s, b).execute(StudyRef("estudi_01", tmp_path))
+    RunAnalysis(s, b).execute()
+    pas = next(st for st in s.analisi if st["pas"] == "fusio_T1")
+    if anonim:
+        assert pas["estat"] == "fet" and "3.50 mm" in pas["detall"]
+        assert s.qc.capacitats["topografia"] is False
+    else:
+        assert pas["estat"] == "error" and "DESALINEACIO_Z" in pas["detall"]
+        assert not rec.events[-1].ok
+
+
+@pytest.mark.parametrize("param", ["z_tol_frac: 0.51", "orient_tol: 0.03", "orient_tol: .nan", "altre: 1"])
+def test_tolerancies_de_reserva_invalides(tmp_path, param):
+    path = tmp_path / "config.yaml"
+    path.write_text(f"fusio_t1_anonimitzat:\n  {param}\n", encoding="utf-8")
+    with pytest.raises(ConfigError):
+        validated_sections(load_config(path))

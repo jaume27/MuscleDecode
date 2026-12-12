@@ -3,6 +3,7 @@
 Sense arguments s'obre la pantalla d'inici («Obrir carpeta del pacient…» o arrossegar-la).
 `CARPETA` obre directament la carpeta d'un pacient (p. ex. arrossegant-la damunt de l'accés directe).
 `--demo` llista estudis sintètics fets amb el fantoma de R3 en memòria: no cal cap fitxer.
+`--demo-compartiments` afegeix una cuixa sintètica sense contorns experts (per provar «Segmentar cuixes»).
 `--root` llista les carpetes d'estudi d'una carpeta de només lectura (amb pseudònims).
 `--usuari ID` identifica qui fa servir l'aplicació a l'auditoria (JO-7, PROVISIONAL fins RV5): un codi
 curt, sense espais ni dades personals (p. ex. «dr.x»). No hi ha contrasenya: no és autenticació.
@@ -15,10 +16,12 @@ from pathlib import Path
 from typing import Optional, Sequence
 
 
-def build_refs(root: Optional[Path], demo: bool) -> list:
+def build_refs(root: Optional[Path], demo: bool, compartiments: bool = False) -> list:
     from muscledecode.io import list_studies, synthetic_ref
 
     refs = [synthetic_ref(seed=s) for s in range(3)] if demo else []
+    if compartiments:
+        refs.append(synthetic_ref(seed=7, sense_contorns=True))
     if root is not None:
         refs += list_studies(root)
     return refs
@@ -29,6 +32,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("carpeta", nargs="?", type=Path, help="carpeta d'un pacient amb fitxers DICOM (s'obre directament)")
     ap.add_argument("--root", type=Path, help="carpeta amb un estudi DICOM per subcarpeta (només lectura)")
     ap.add_argument("--demo", action="store_true", help="estudis sintètics en memòria (fantoma de R3)")
+    ap.add_argument("--demo-compartiments", action="store_true", help="cuixa sintètica sense contorns experts")
     ap.add_argument("--usuari", help="codi de qui revisa, per a l'auditoria (provisional, RV5)")
     return ap
 
@@ -54,7 +58,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     pg.setConfigOptions(imageAxisOrder="row-major", antialias=True)
     app = QApplication.instance() or QApplication(sys.argv[:1])
     apply_dark_theme(app)
-    win = AppWindow(build_refs(args.root, args.demo), session=session, config=load_config(), auto_analyze=True)
+    win = AppWindow(build_refs(args.root, args.demo, args.demo_compartiments), session=session, config=load_config(), auto_analyze=True)
     win.show()
     if args.carpeta is not None:
         win.open_folder(args.carpeta)

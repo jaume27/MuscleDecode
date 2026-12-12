@@ -32,6 +32,7 @@ class SyntheticStudyRef(StudyRef):
     seed: int = 0
     nz: int = 14
     estacions: tuple[tuple[int, int, float], ...] = ((0, 8, 1.0), (6, 8, 1.15))   # (k0, talls, guany)
+    sense_contorns: bool = False
 
 
 def synthetic_ref(seed: int = 0, **kw) -> SyntheticStudyRef:
@@ -72,6 +73,8 @@ def read_synthetic(ref: SyntheticStudyRef) -> StudyReadResult:
         volumes[uid] = ImageVolume(data=data, geometry=geom, series=info, es_original=True)
         series.append(info)
     study = Study(id_pseudonim=ref.id_pseudonim, edat_anys=None, series=series)
+    if ref.sense_contorns:
+        return StudyReadResult(study=study, volumes=volumes)
     # Les referències de veritat del fantoma (greix subcutani, fons, fèmur…) fan de referències
     # expertes: la segmentació les porta a la graella del volum (PO-2) i les fa servir Ĩ (H1).
     return StudyReadResult(study=study, volumes=volumes, anotacions=dict(masks),

@@ -28,6 +28,12 @@ fusio:
   z_tol_frac: 0.25                        # PROPOSTA
   motion_threshold_vox: 1.0               # [PS]
 
+# PROPOSTA per a T1 identificada per descripció i contrast a totes les estacions.
+# Pla més proper sense interpolar en z. El residu es registra a FusedVolume.residu_z_mm.
+fusio_t1_anonimitzat:
+  z_tol_frac: 0.5
+  orient_tol: 0.02                        # tolerància per component de la matriu de direcció
+
 # R3 · D1. Paràmetres de fat_t1_tots. focus_min_mm2 es passa a part.
 quantificacio_t1:
   metode: gmm2                            # [PS 3.3]

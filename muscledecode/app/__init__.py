@@ -12,11 +12,12 @@ from muscledecode.app.events import (
 from muscledecode.app.session import AuditEntry, Session, valida_usuari
 from muscledecode.app.usecases import (
     AnalyzeExpertAnnotations, ApplyDecision, BuildReport, BuiltReport, CloseStudy, ComparePatterns,
-    OpenStudy, PatternsError, ReportBlockedError, ReviewError, RunAnalysis, pending_findings,
+    OpenStudy, PatternsError, ReportBlockedError, ReviewError, RunAnalysis, SegmentThighs, pending_findings,
     ExportNotAllowedError, SaveFinalReport,
 )
 
 __all__ = [
+    "SegmentThighs",
     "AnalysisFinished", "AnalysisProgress", "AnalyzeExpertAnnotations", "AuditEntry", "CloseStudy", "Config", "ConfigError",
     "ApplyDecision", "BuildReport", "BuiltReport", "ComparePatterns", "PatternsError",
     "ReportBlockedError", "ReviewError", "pending_findings",

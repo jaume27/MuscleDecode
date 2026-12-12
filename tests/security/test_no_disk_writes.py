@@ -85,7 +85,7 @@ def run_guarded(body: str, *, study: Path, home: Path, allowed_dir: Optional[Pat
         "from muscledecode.io import list_studies, read_study",
         "from muscledecode.processing.preproc import fuse_stations",
         "from muscledecode.processing.qc import run_qc",
-        "from muscledecode.app import Session, EventBus, OpenStudy, RunAnalysis, CloseStudy, load_config",
+        "from muscledecode.app import Session, EventBus, OpenStudy, RunAnalysis, CloseStudy, load_config, SegmentThighs",
         "from muscledecode.io import synthetic_ref",
         "CONFIG = load_config()",
         # Windows + Python ≤ 3.11: la primera crida a `platform.uname()` (la fan llibreries per
@@ -175,9 +175,14 @@ session, bus = Session(), EventBus()
 OpenStudy(session, bus).execute(list_studies(STUDY_ROOT)[0])
 RunAnalysis(session, bus, CONFIG).execute()
 assert session.qc is not None and session.derived["fusio_T1"].data.shape[0] == 12
+assert session.compartiments is None and SegmentThighs(session).available()
+preview = SegmentThighs(session).execute(2, 8)
+assert len(preview.masks) == 6 and preview.slices
+assert not session.masks and not session.fingerprint
 OpenStudy(session, bus).execute(synthetic_ref())      # estudi sintètic en memòria, amb màscares
 RunAnalysis(session, bus, CONFIG).execute()
 assert len(session.masks) == 16 and session.qc is not None
+assert session.compartiments is None and not SegmentThighs(session).available()
 assert session.resultat["estat"] == "completa", session.resultat
 assert session.fingerprint and session.findings
 CloseStudy(session, bus).execute()
