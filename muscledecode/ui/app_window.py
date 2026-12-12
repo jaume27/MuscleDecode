@@ -1,4 +1,10 @@
-"""Finestra principal: pantalla d'inici ↔ treball (pacients + revisió), barra d'estat amb progrés.
+"""Finestra principal. Camí del metge (interfície simple):
+
+    Inici (arrossegar o triar la carpeta) → «Analitzant…» → «Estudi» (imatge, heatmap, taula, gràfica)
+    → «Validar i descarregar l'informe PDF».
+
+El «Mode expert» és la pantalla de treball anterior (visor complet, troballes, compartiments, graus
+experts); s'hi entra i se'n surt des de la pantalla «Estudi».
 
 Entrada del metge: **la carpeta d'un pacient** (botó «Obrir carpeta del pacient…» o arrossegant-la
 a la finestra). Cada carpeta rep un pseudònim (`pacient_01`, …): el nom de la carpeta no es mostra
@@ -9,8 +15,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Optional, Sequence
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QFileDialog,
+    QHBoxLayout,
+    QInputDialog,
+    QMessageBox,
     QLabel,
     QMainWindow,
     QProgressBar,
@@ -21,12 +31,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from muscledecode.app import Config, EventBus, Session
+from muscledecode.app import Config, EventBus, SaveFinalReport, Session
+from muscledecode.app.usecases.study_summary import (ValidateStudy, mapa_greix, mascares_estudi, perfil_greix,
+                                                     resum_estudi, volum_base)
 from muscledecode.io import StudyRef
 from muscledecode.ui.presenters.review import ReviewPresenter
 from muscledecode.ui.views.review import ReviewView
+from muscledecode.ui.views.study import StudyView
 from muscledecode.ui.views.study_list import StudyListView
 from muscledecode.ui.views.welcome import WelcomeView, missatge_lectura
+from muscledecode.ui.widgets.display import finding_rows
 from muscledecode.ui.workers.pool import WorkerPool
 
 
@@ -57,10 +71,41 @@ class AppWindow(QMainWindow):
         split.addWidget(self.review)
         split.setStretchFactor(1, 6)
         split.setSizes([200, 1300])
+        self.study = StudyView()
+        self.busy_page = QWidget()
+        bl = QVBoxLayout(self.busy_page)
+        self.busy_title = QLabel("Analitzant l'estudi…")
+        self.busy_title.setStyleSheet("font-size: 22px; font-weight: 600;")
+        self.busy_text = QLabel("Llegint les sèries, comprovant la qualitat, trobant els músculs i mesurant el "
+                                "greix. Pot trigar uns minuts. No es guarda res del pacient.")
+        self.busy_text.setWordWrap(True)
+        self.busy_text.setStyleSheet("color: palette(mid); font-size: 14px;")
+        self.busy_progress = QProgressBar()
+        self.busy_progress.setRange(0, 100)
+        self.busy_progress.setMinimumWidth(520)
+        self.busy_step = QLabel("")
+        self.busy_step.setStyleSheet("color: palette(mid);")
+        inner = QWidget()
+        inner.setMaximumWidth(620)
+        il = QVBoxLayout(inner)
+        for w in (self.busy_title, self.busy_text, self.busy_progress, self.busy_step):
+            il.addWidget(w)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(inner)
+        row.addStretch(1)
+        bl.addStretch(1)
+        bl.addLayout(row)
+        bl.addStretch(2)
         self.stack = QStackedWidget()
-        self.stack.addWidget(self.welcome)
-        self.stack.addWidget(split)
+        self.stack.addWidget(self.welcome)      # 0
+        self.stack.addWidget(split)             # 1 · mode expert
+        self.stack.addWidget(self.study)        # 2 · estudi
+        self.stack.addWidget(self.busy_page)    # 3 · analitzant
         self.setCentralWidget(self.stack)
+        self.expert_back = QPushButton("← Tornar a l'estudi")
+        self.expert_back.clicked.connect(self.show_study)
+        self.expert_back.hide()
 
         self.progress = QProgressBar()
         self.progress.setRange(0, 100)
@@ -71,10 +116,18 @@ class AppWindow(QMainWindow):
         self.presenter = ReviewPresenter(self.session, self.bus, self.study_list, self.review, pool, config)
         self.presenter.auto_analyze = auto_analyze
         self.presenter.statusChanged.connect(lambda t: self.statusBar().showMessage(t))
+        self.presenter.statusChanged.connect(self.busy_step.setText)
         self.presenter.progressChanged.connect(self.progress.setValue)
+        self.presenter.progressChanged.connect(self.busy_progress.setValue)
         self.presenter.studyShown.connect(self.show_work)
+        self.presenter.analyzed.connect(self._on_analyzed)
         self.presenter.openFailed.connect(self._on_open_failed)
         self.review.close_button.clicked.connect(self.show_welcome)
+        self.statusBar().addWidget(self.expert_back)
+        self.study.downloadRequested.connect(self.download_report)
+        self.study.newPatientRequested.connect(self.new_patient)
+        self.study.expertRequested.connect(self.show_expert)
+        self.study.openSavedRequested.connect(self.presenter._open_saved)
 
         self.welcome.openFolderRequested.connect(self.choose_folder)
         self.welcome.studyRequested.connect(self._open_ref)
@@ -91,7 +144,100 @@ class AppWindow(QMainWindow):
 
     def show_work(self) -> None:
         self.welcome.show_error("")
+        if self.presenter.auto_analyze:
+            self.busy_progress.setValue(0)
+            self.stack.setCurrentWidget(self.busy_page)
+        else:
+            self.show_expert()
+
+    def show_expert(self) -> None:
         self.stack.setCurrentIndex(1)
+        self.expert_back.setVisible(self.session.resultat is not None)
+
+    def show_study(self) -> None:
+        self.refresh_study()
+        self.expert_back.hide()
+        self.stack.setCurrentWidget(self.study)
+
+    def _on_analyzed(self) -> None:
+        if self.stack.currentWidget() is self.busy_page or self.presenter.auto_analyze:
+            self.show_study()
+
+    def new_patient(self) -> None:
+        self.presenter.close_study()
+        self.study.clear()
+        self.show_welcome()
+
+    # --- pantalla «Estudi» ----------------------------------------------------------------------
+    def refresh_study(self) -> None:
+        s = self.session
+        if not s.is_open:
+            self.study.clear()
+            return
+        resum = resum_estudi(s)
+        r = s.resultat or {}
+        if resum.ruta == "muscular":
+            sub = f"{len(resum.files)} músculs mesurats a les dues cuixes (contorns per múscul)."
+        elif resum.ruta == "compartiments":
+            sub = ("Sense contorns de cada múscul: es mesuren els compartiments anterior, medial i posterior "
+                   "de cada cuixa (proposta automàtica).")
+        else:
+            sub = (f"L'anàlisi no ha pogut mesurar els músculs ({r.get('pas') or r.get('estat') or '—'}: "
+                   f"{r.get('motiu') or 'vegeu el mode expert'}).")
+        if s.sintetic:
+            sub += "  ·  ESTUDI SINTÈTIC (fantoma de prova)"
+        self.study.set_study(title=f"Pacient {s.study.id_pseudonim}", subtitle=sub, volume=volum_base(s),
+                             masks=mascares_estudi(s), heat=mapa_greix(s), resum=resum, perfil=perfil_greix(s))
+        self._refresh_study_report(resum)
+
+    def _refresh_study_report(self, resum=None) -> None:
+        s, p = self.session, self.presenter
+        resum = resum or resum_estudi(s)
+        saver = SaveFinalReport(s, self.bus, p.config)
+        if resum.ruta is None:
+            self.study.set_report_state("Sense resultats no es pot fer l'informe.", can_download=False)
+        elif not saver.export_allowed():
+            self.study.set_report_state("Exportació desactivada per als casos clínics fins que l'organització "
+                                        "l'autoritzi (informe.exportacio_autoritzada).", can_download=False)
+        elif p.last_saved is not None:
+            self.study.set_report_state(f"Informe desat: {p.last_saved.name}", can_download=True, saved=True)
+        elif resum.pendents:
+            self.study.set_report_state(
+                f"Revisa la imatge i la taula. En validar, acceptes les {resum.pendents} propostes automàtiques "
+                "amb les teves inicials i es fa l'informe. Per decidir-les una a una, «Mode expert».",
+                can_download=True)
+        else:
+            self.study.set_report_state("Revisió feta: ja pots descarregar l'informe.", can_download=True)
+
+    def download_report(self) -> None:
+        p, s = self.presenter, self.session
+        if p.busy or not s.is_open:
+            return
+        if p._ensure_user() is None:
+            self.statusBar().showMessage("Cal posar les teves inicials per fer l'informe")
+            return
+        pend = resum_estudi(s).pendents
+        if pend:
+            q = (f"Confirmes que has revisat les imatges i els resultats?\n\nS'acceptaran les {pend} propostes "
+                 f"automàtiques amb les inicials «{s.usuari}» i quedarà registrat.")
+            ok = p.ask_confirm(q) if p.ask_confirm else (
+                QMessageBox.question(self, "Validar l'estudi", q) == QMessageBox.StandardButton.Yes)
+            if not ok:
+                return
+            try:
+                ValidateStudy(s, self.bus).execute()
+            except (ValueError, PermissionError) as e:
+                self.statusBar().showMessage(f"No s'ha pogut validar: {e}")
+                return
+            p.review.findings.set_rows(finding_rows(s.findings))
+            p._refresh_compartments()
+        p.refresh_report()
+        motiu = SaveFinalReport(s, self.bus, p.config).blocking_reason()
+        if motiu:
+            self.study.set_report_state(motiu, can_download=False)
+            return
+        p.save_report()
+        self._refresh_study_report()
 
     def _set_user(self, u: str) -> None:
         self.session.usuari = u

@@ -324,7 +324,7 @@ class RunAnalysis:
             self._step("observacions", "en_curs")
             try:
                 entrada = _aplica_exclusions(rel, s.qc.mascares_exclusio)
-                per_id = dict(et.observacions_regions(entrada, dict(s.masks), **params))
+                per_id = self._observa(et, entrada, params)
             except Exception as exc:  # noqa: BLE001
                 raise self._falla("observacions", exc)
             s.regions.update(per_id)
@@ -350,6 +350,20 @@ class RunAnalysis:
 
         # 8–10 · fingerprint, signes i troballes (H3)
         self._final(base)
+
+    def _observa(self, et, entrada, params) -> dict:
+        """Observacions per regió. Amb la funció real de JA també es guarden els mapes de probabilitat de
+        greix (heatmap de la interfície i de l'informe); una funció injectada als tests no en dona."""
+        s = self.session
+        try:
+            from muscledecode.processing.quantification.regions import observa_regions, observacions_regions
+        except ImportError:                                  # pragma: no cover
+            observa_regions = observacions_regions = None
+        if observa_regions is not None and et.observacions_regions is observacions_regions:
+            res = observa_regions(entrada, dict(s.masks), **params)
+            s.mapes_greix.update(res.greix)
+            return dict(res.observacions)
+        return dict(et.observacions_regions(entrada, dict(s.masks), **params))
 
     def _segmentacio(self, base: Any) -> bool:
         """Importa els contorns de la sessió a la graella del T1 fusionat. Retorna si s'ha fet."""

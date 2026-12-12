@@ -29,7 +29,8 @@ from muscledecode.app import (
 from muscledecode.app.usecases.run_analysis import VERSIO_MUSCLEDECODE
 from muscledecode.app.usecases.segment_thighs import CorrectThighContour, ReviewCompartments
 from muscledecode.model.types import ReviewDecision
-from muscledecode.ui.report_pdf import build_compartments_html, build_report_html, reference_slice, render_pdf
+from muscledecode.ui.report_pdf import (build_compartments_html, build_report_html, reference_slice, render_pdf,
+                                        study_images, study_section_html)
 from muscledecode.ui.views.review import ReviewView
 from muscledecode.ui.views.study_list import StudyListView
 from muscledecode.ui.widgets.display import finding_rows, fingerprint_rows, same_grid, thumbnail
@@ -46,6 +47,7 @@ class ReviewPresenter(QObject):
     progressChanged = Signal(int)
     openFailed = Signal(str, str)            # (codi, missatge) quan no s'ha pogut obrir l'estudi
     studyShown = Signal()                    # estudi obert i a punt per mirar
+    analyzed = Signal()                      # l'anàlisi ha acabat (bé o amb error): pantalla «Estudi»
 
     # Diàlegs injectables (els tests els substitueixen per funcions sense finestres)
     ask_user: Optional[Callable[[], Optional[str]]] = None
@@ -64,6 +66,7 @@ class ReviewPresenter(QObject):
         self._report_key = None
         self._report_html: Optional[str] = None
         self._report_img = None
+        self._report_extra: dict = {}
         self.last_saved: Optional[Path] = None
         self._bounds: list[Optional[int]] = [None, None]
         self._bridge = _Bridge()
@@ -586,12 +589,13 @@ class ReviewPresenter(QObject):
             self.review.tabs.setCurrentIndex(0)
             self._focus_preview()
         if s.fingerprint is None and s.compartiments is not None:
-            self.statusChanged.emit("Anàlisi feta: sense contorns de cada múscul, es proposen els compartiments "
-                                    "de cuixa. Revisa'ls a la pestanya «Compartiments».")
+            self.statusChanged.emit("Anàlisi feta: sense contorns de cada múscul, es mesuren els compartiments "
+                                    "de la cuixa.")
         elif r.get("estat") == "completa":
-            self.statusChanged.emit(f"Anàlisi completa: {len(s.findings)} troballes per revisar a «Troballes».")
+            self.statusChanged.emit("Anàlisi completa.")
         else:
             self.statusChanged.emit(f"Anàlisi: {r.get('estat', 'acabada')}")
+        self.analyzed.emit()
 
     def _on_error(self, codi: str, missatge: str) -> None:
         if not self.session.is_open:
@@ -605,6 +609,8 @@ class ReviewPresenter(QObject):
         self.statusChanged.emit(f"Error: {codi}")
         if not self.session.is_open:
             self.openFailed.emit(codi, missatge)
+        else:
+            self.analyzed.emit()
 
     # --- revisió (JO-2) i informe (JO-4) --------------------------------------------------------
     def _ensure_user(self) -> Optional[str]:
@@ -684,11 +690,13 @@ class ReviewPresenter(QObject):
             built = BuildReport(s, self.bus).execute(("html",))
             ref = reference_slice(s)
             self._report_img = ref[0] if ref else None
+            self._report_extra = study_images(s)
             self._report_html = build_report_html(s, built.rendered["html"].decode("utf-8"),
-                                                  image=ref is not None, versio=VERSIO_MUSCLEDECODE)
+                                                  image=ref is not None, versio=VERSIO_MUSCLEDECODE,
+                                                  extra_html=study_section_html(s, self._report_extra))
             self._report_key = key
             self.last_saved = None
-        rv.set_preview(self._report_html, self._report_img)
+        rv.set_preview(self._report_html, self._report_img, self._report_extra)
         if motiu:                                       # p. ex. exportació no autoritzada (cas clínic)
             rv.set_state(motiu, pending=False, can_save=False)
         else:
@@ -710,10 +718,13 @@ class ReviewPresenter(QObject):
         if key != self._report_key:
             ref = reference_slice(s, p.source, p.masks)
             self._report_img = ref[0] if ref else None
-            self._report_html = build_compartments_html(s, image=ref is not None, versio=VERSIO_MUSCLEDECODE)
+            self._report_extra = study_images(s)
+            self._report_html = build_compartments_html(s, image=ref is not None, versio=VERSIO_MUSCLEDECODE,
+                                                        extra_html=study_section_html(s, self._report_extra,
+                                                                                      table=False))
             self._report_key = key
             self.last_saved = None
-        rv.set_preview(self._report_html, self._report_img)
+        rv.set_preview(self._report_html, self._report_img, self._report_extra)
         if motiu:
             rv.set_state(motiu, pending=False, can_save=False)
         else:
@@ -754,7 +765,8 @@ class ReviewPresenter(QObject):
         if not path.lower().endswith(".pdf"):
             path += ".pdf"
         try:
-            pdf = render_pdf(self._report_html, self._report_img, title=f"Informe {s.study.id_pseudonim}")
+            pdf = render_pdf(self._report_html, self._report_img, title=f"Informe {s.study.id_pseudonim}",
+                             extra=self._report_extra)
             self.last_saved = SaveFinalReport(s, self.bus, self.config).execute(pdf, path)
         except (OSError, ValueError, PermissionError) as e:
             self.statusChanged.emit(f"No s'ha pogut desar l'informe: {e}")

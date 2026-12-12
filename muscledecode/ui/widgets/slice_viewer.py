@@ -28,6 +28,7 @@ from muscledecode.ui.widgets.display import (
     orientation_labels,
     screen_slice,
     to_window_level,
+    heat_overlay,
     view_to_index,
 )
 
@@ -128,6 +129,7 @@ class SliceViewer(QFrame):
         self._title, self._pseudonim = "", ""
         self._masks: dict[str, np.ndarray] = {}
         self._visible: set[str] = set()
+        self._heat: Optional[np.ndarray] = None            # heatmap (z, y, x) 0–1, NaN fora del múscul
         self._colors: dict[str, tuple[int, int, int, int]] = {}
         self._levels: tuple[float, float] = (0.0, 1.0)
         self._rang = 1.0
@@ -234,7 +236,7 @@ class SliceViewer(QFrame):
     def clear(self) -> None:
         self._data = self._affine = None
         self._title = ""
-        self._masks, self._visible = {}, set()
+        self._masks, self._visible, self._heat = {}, set(), None
         self._zoom0 = None
         self.image.clear()
         self.overlay.clear()
@@ -247,7 +249,7 @@ class SliceViewer(QFrame):
 
     def set_volume(self, data: np.ndarray, affine: np.ndarray, title: str = "", pseudonim: str = "") -> None:
         # Els contorns del volum anterior poden tenir una altra graella.
-        self._masks, self._visible = {}, set()
+        self._masks, self._visible, self._heat = {}, set(), None
         self._data, self._affine = np.asarray(data), np.asarray(affine, dtype=float)
         self._title, self._pseudonim = title, pseudonim
         nz = self._data.shape[0]
@@ -271,6 +273,11 @@ class SliceViewer(QFrame):
         self._masks = {k: np.asarray(m, dtype=bool) for k, m in masks.items()}
         self._colors = {k: PALETTE[n % len(PALETTE)] for n, k in enumerate(sorted(self._masks))}
         self._visible = set(self._masks)
+        self._render()
+
+    def set_heatmap(self, heat: Optional[np.ndarray]) -> None:
+        """Heatmap de greix (mateixa graella que el volum) o None per treure'l."""
+        self._heat = None if heat is None else np.asarray(heat, dtype=np.float32)
         self._render()
 
     def set_visible_masks(self, names) -> None:
@@ -433,9 +440,16 @@ class SliceViewer(QFrame):
         rect = QRectF(0, 0, w * ss.pixel_mm[0], h * ss.pixel_mm[1])
         self.image.setRect(rect)
         names = sorted(self._visible)
-        if names:
+        heat = None
+        if self._heat is not None and self._heat.shape == self._data.shape:
+            heat = heat_overlay(mask_slice(self._heat, k, ss.flip_x, ss.flip_y))
+        if names or heat is not None:
             ms = [mask_slice(self._masks[n], k, ss.flip_x, ss.flip_y) for n in names]
             ov = contour_overlay(ms, img.shape, [self._colors[n] for n in names])
+            if heat is not None:                         # heatmap a sota i vores blanques a sobre
+                edge = ov[..., 3] > 0
+                ov = heat
+                ov[edge] = (255, 255, 255, 230)
             self.overlay.setImage(ov, autoLevels=False)
             self.overlay.setRect(rect)
         else:

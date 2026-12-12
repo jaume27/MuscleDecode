@@ -68,12 +68,12 @@ class ReportView(QWidget):
     def set_pending_label(self, text: str) -> None:
         self.pending_button.setText(text)
 
-    def set_preview(self, html: Optional[str], image_rgb: Optional[np.ndarray] = None) -> None:
+    def set_preview(self, html: Optional[str], image_rgb: Optional[np.ndarray] = None, extra=None) -> None:
         if not html:
             self._doc = None
             self.preview.setHtml(GUIA)
             return
-        self._doc = make_document(html, image_rgb)        # es guarda: el QTextBrowser no se'n fa amo
+        self._doc = make_document(html, image_rgb, extra)        # es guarda: el QTextBrowser no se'n fa amo
         self.preview.setDocument(self._doc)
 
     def clear(self) -> None:

@@ -106,6 +106,31 @@ def contour_overlay(masks: Sequence[np.ndarray], shape: tuple[int, int],
     return out
 
 
+# Heatmap de greix: 0 (múscul sa) blau → 0,5 groc → 1 (greix) vermell. Sense dada (NaN): transparent.
+HEAT_STOPS = ((0.0, (40, 110, 220)), (0.5, (245, 215, 60)), (1.0, (220, 40, 40)))
+
+
+def heat_rgb(values: np.ndarray) -> np.ndarray:
+    """Color RGB uint8 per a valors 0–1 (NaN → negre)."""
+    v = np.clip(np.nan_to_num(np.asarray(values, dtype=np.float32), nan=0.0), 0.0, 1.0)
+    out = np.zeros((*v.shape, 3), dtype=np.float32)
+    for (a, ca), (b, cb) in zip(HEAT_STOPS[:-1], HEAT_STOPS[1:]):
+        sel = (v >= a) & (v <= b)
+        t = ((v - a) / (b - a))[sel][:, None]
+        out[sel] = np.asarray(ca, np.float32) * (1 - t) + np.asarray(cb, np.float32) * t
+    return out.astype(np.uint8)
+
+
+def heat_overlay(values2d: np.ndarray, alpha: int = 150) -> np.ndarray:
+    """RGBA uint8 del heatmap d'un tall ja orientat com la pantalla."""
+    v = np.asarray(values2d, dtype=np.float32)
+    out = np.zeros((*v.shape, 4), dtype=np.uint8)
+    ok = np.isfinite(v)
+    out[..., :3] = heat_rgb(v)
+    out[..., 3] = np.where(ok, alpha, 0)
+    return out
+
+
 def view_to_index(x_mm: float, y_mm: float, shape_hw: tuple[int, int], pixel_mm: tuple[float, float],
                   flip_x: bool, flip_y: bool) -> tuple[float, float]:
     """JO-11: punt de la vista (mm, origen a la cantonada del píxel de dalt a l'esquerra) → índexs
