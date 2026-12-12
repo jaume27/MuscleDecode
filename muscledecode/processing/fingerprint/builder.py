@@ -28,6 +28,7 @@ from typing import Any, Iterable, Mapping, Optional, Sequence, Union
 import numpy as np
 
 from muscledecode.model import labels
+from muscledecode.model.compartments import is_compartment_sector
 from muscledecode.model.types import (
     Estat,
     MotiuNoAvaluable,
@@ -248,6 +249,11 @@ def _sorted_regions(regions: Iterable[RegionObservation]) -> list[RegionObservat
             pista = " (sembla una clau id_regio: passa list(per_id.values()))" if isinstance(r, str) else ""
             raise FingerprintBuildError(
                 f"regions ha de contenir RegionObservation: regions[{i}] és {type(r).__name__}{pista}")
+        if is_compartment_sector(r.id_regio):
+            # JR-10: els compartiments van al resultat paral·lel (model.compartments), no a l'empremta.
+            raise FingerprintBuildError(
+                f"regions[{i}] és el sector {r.id_regio!r}: els compartiments no entren a l'empremta muscular; "
+                "fes servir muscledecode.model.compartments.CompartmentResult")
     order = {rid: i for i, rid in enumerate(labels.all_region_ids())}
     # Músculs desconeguts al final (el validador els rebutjarà amb un missatge clar).
     return sorted(regs, key=lambda r: (order.get(r.id_regio, len(order)), r.id_regio))

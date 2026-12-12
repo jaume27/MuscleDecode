@@ -72,7 +72,7 @@ def test_regles_de_capes(d, f):
         elif top not in sys.stdlib_module_names:
             assert top in third, f"{f}: dependència externa no permesa {name}"
             if top == "jsonschema":
-                assert f.name == "validate.py", f"{f}: jsonschema només a validate.py"
+                assert f.name in ("validate.py", "validate_compartments.py"), f"{f}: jsonschema només als validadors de model"
 
 
 def test_hi_ha_tots_els_paquets_de_r4():
