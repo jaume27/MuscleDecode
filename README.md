@@ -12,12 +12,13 @@ Cal Python 3.11 o posterior (recomanat 3.12).
 ```bash
 python -m venv .venv
 # Windows: .venv\Scripts\activate    ·    Linux/macOS: source .venv/bin/activate
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
 python -m pip install --no-deps .
 python -m pytest
 ```
 
-- `requirements.txt` és la llista única de dependències; `pyproject.toml` la reutilitza.
+- `requirements.txt` fixa les dependències d'execució. `requirements-dev.txt` afegeix les eines de prova.
+- [Ronda 2 de Jordi, contractes C2 i C3 i instal·lació sense xarxa](docs/r4_ronda_2.md).
 - `python -m pytest` funciona des de l'arrel o des de qualsevol carpeta passant-li la ruta dels tests
   (`python -m pytest C:\ruta\MuscleDecode\tests`).
 - La interfície s'obre amb `python -m muscledecode.ui.main --demo`. Als servidors sense pantalla (CI), Qt va amb

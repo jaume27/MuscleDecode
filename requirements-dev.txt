@@ -1,0 +1,7 @@
+# Dependències de desenvolupament i proves (JR-15). No s'instal·len amb el paquet.
+# Instal·lació: pip install -r requirements-dev.txt
+-r requirements.txt
+
+pytest>=7.4
+nibabel>=5.2              # proves de geometria (comparació amb nibabel)
+scikit-learn>=1.4         # proves de tools/eval (kappa) i de la GMM pròpia
