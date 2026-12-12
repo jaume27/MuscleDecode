@@ -4,7 +4,8 @@ Ordre dels passos:
 
 1. ``fusio_<SEQ>``: fusió d'estacions per seqüència (R2).
 2. ``segmentacio``: ``ExpertImportSegmenter`` amb els contorns de la sessió (R2). Va abans del QC
-   perquè el QC fa servir les màscares (truncament) i les referències (talls oblics).
+   perquè el QC fa servir les màscares (truncament) i les referències (talls oblics). Sense contorns
+   experts i amb ``Session.font_contorns == "musclemap"``, els contorns surten de MuscleMap (PO-14).
 3. ``qc``: control de qualitat i capacitats (R2).
 4. ``n4``: correcció de biaix (R2, PO-4).
 5. ``intensitat_relativa``: Ĩ (R2, contracte H1).
@@ -366,6 +367,8 @@ class RunAnalysis:
             res = seg.segment(base.volume, context)
         except SegmentationError as exc:
             if exc.codi == "SENSE_ANOTACIONS":
+                if s.font_contorns == "musclemap":
+                    return self._segmentacio_musclemap(base)
                 self._step("segmentacio", "pendent", "sense contorns per múscul. Pla B de cuixa disponible al visor (PO-5)")
                 return False
             raise self._falla("segmentacio", exc)
@@ -376,6 +379,31 @@ class RunAnalysis:
         s.referencies.update(res.referencies)
         refs = ", ".join(sorted(res.referencies)) or "cap"
         self._step("segmentacio", "fet", f"{len(res.masks)} màscares; referències: {refs}")
+        return True
+
+    def _segmentacio_musclemap(self, base: Any) -> bool:
+        """PO-14: contorns per múscul de MuscleMap quan no n'hi ha d'experts. Si el model no es pot fer
+        servir, el pas queda pendent amb el motiu (la resta de l'anàlisi continua com sense contorns)."""
+        from muscledecode.app.usecases.musclemap_route import segmentador_musclemap
+        s = self.session
+        try:
+            res = segmentador_musclemap(self.config).segment(base.volume, {})
+        except SegmentationError as exc:
+            self._step("segmentacio", "pendent", f"MuscleMap no disponible ({exc.codi}): {exc}")
+            return False
+        except Exception as exc:  # noqa: BLE001
+            raise self._falla("segmentacio", exc)
+        trobades = {rid: m for rid, m in res.masks.items() if np.asarray(m.data).any()}
+        if not trobades:
+            self._step("segmentacio", "pendent", "MuscleMap no ha trobat cap múscul de cuixa en aquesta T1")
+            return False
+        s.masks.clear()
+        s.masks.update(trobades)
+        s.referencies.update(res.referencies)
+        traca = "; ".join(res.traca)
+        s.audit.append(AuditEntry("segmentacio_musclemap", f"{len(trobades)} màscares · {traca}", usuari=s.usuari))
+        self._step("segmentacio", "fet", f"MuscleMap: {len(trobades)} màscares de {len(res.masks)} músculs, "
+                                         f"revisió requerida; referències: {', '.join(sorted(res.referencies))}")
         return True
 
     def _final(self, base: Any) -> None:
