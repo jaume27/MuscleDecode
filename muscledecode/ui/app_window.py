@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from muscledecode.app import Config, EventBus, SaveFinalReport, Session
+from muscledecode.app import Config, EventBus, SaveFinalReport, SegmentThighs, Session
 from muscledecode.app.usecases.study_summary import (ValidateStudy, mapa_greix, mascares_estudi, perfil_greix,
                                                      resum_estudi, volum_base)
 from muscledecode.io import StudyRef
@@ -128,6 +128,9 @@ class AppWindow(QMainWindow):
         self.study.newPatientRequested.connect(self.new_patient)
         self.study.expertRequested.connect(self.show_expert)
         self.study.openSavedRequested.connect(self.presenter._open_saved)
+        self.study.thighMarkRequested.connect(self._thigh_mark)
+        self.study.thighMeasureRequested.connect(self._thigh_measure)
+        self._thigh_bounds: list = [None, None]
 
         self.welcome.openFolderRequested.connect(self.choose_folder)
         self.welcome.studyRequested.connect(self._open_ref)
@@ -189,6 +192,8 @@ class AppWindow(QMainWindow):
         elif resum.ruta == "compartiments":
             sub = ("Sense contorns de cada múscul: es mesuren els compartiments anterior, medial i posterior "
                    "de cada cuixa (proposta automàtica).")
+        elif SegmentThighs(s).available():
+            sub = "No s'han trobat els contorns de cada múscul. Marca on comença i on acaba la cuixa per mesurar-la."
         else:
             sub = (f"L'anàlisi no ha pogut mesurar els músculs ({r.get('pas') or r.get('estat') or '—'}: "
                    f"{r.get('motiu') or 'vegeu el mode expert'}).")
@@ -196,13 +201,68 @@ class AppWindow(QMainWindow):
             sub += "  ·  ESTUDI SINTÈTIC (fantoma de prova)"
         self.study.set_study(title=f"Pacient {s.study.id_pseudonim}", subtitle=sub, volume=volum_base(s),
                              masks=mascares_estudi(s), heat=mapa_greix(s), resum=resum, perfil=perfil_greix(s))
+        self._thigh_bounds = [None, None]
+        self._refresh_thigh()
         self._refresh_study_report(resum)
+
+    # --- marcar la cuixa (sense contorns per múscul) ------------------------------------------------
+    def _refresh_thigh(self) -> None:
+        s = self.session
+        if not SegmentThighs(s).available():
+            self.study.set_thigh_state(None)
+            return
+        a, b = self._thigh_bounds
+        p = s.compartiments
+        if a is None and b is None:
+            if p is not None:
+                text = (f"Cuixa: talls {p.first + 1} a {p.last + 1} (proposta automàtica). Si no és correcte, "
+                        "ves al primer tall de cuixa, prem «Aquí comença la cuixa», ves a l'últim i prem "
+                        "«Aquí acaba la cuixa».")
+            else:
+                text = ("1. Amb la roda del ratolí, ves al primer tall de cuixa (just sota el maluc) i prem "
+                        "«Aquí comença la cuixa».  2. Ves a l'últim tall (just sobre el genoll) i prem «Aquí acaba "
+                        "la cuixa».  3. Prem «Mesurar la cuixa».")
+        else:
+            fa = "—" if a is None else str(a + 1)
+            fb = "—" if b is None else str(b + 1)
+            text = f"Cuixa marcada: del tall {fa} al tall {fb}." + (
+                "  Prem «Mesurar la cuixa»." if None not in (a, b) else "  Falta l'altre extrem.")
+        self.study.set_thigh_state(text, can_measure=None not in (a, b) and not self.presenter.busy)
+
+    def _thigh_mark(self, which: int) -> None:
+        self._thigh_bounds[which] = int(self.study.viewer.current_slice)
+        self._refresh_thigh()
+
+    def _thigh_measure(self) -> None:
+        p, s = self.presenter, self.session
+        if p.busy or None in self._thigh_bounds:
+            return
+        first, last = sorted(self._thigh_bounds)
+        p._set_busy(True)
+        self.study.set_thigh_state("Mesurant la cuixa…", can_measure=False)
+        self.statusBar().showMessage("Segmentant els compartiments de la cuixa…")
+
+        def ok(_):
+            p._show_preview()
+            self.refresh_study()
+
+        def err(code, message):
+            p._set_busy(False)
+            self._thigh_bounds = [None, None]
+            self._refresh_thigh()
+            self.study.set_thigh_state(f"No s'ha pogut mesurar: {message}. Revisa els talls i torna-ho a provar.",
+                                       can_measure=False)
+
+        p.pool.submit(lambda: SegmentThighs(s).execute(first, last), ok, err)
 
     def _refresh_study_report(self, resum=None) -> None:
         s, p = self.session, self.presenter
         resum = resum or resum_estudi(s)
         saver = SaveFinalReport(s, self.bus, p.config)
-        if resum.ruta is None:
+        if resum.ruta is None and SegmentThighs(s).available():
+            self.study.set_report_state("Primer marca la cuixa i mesura-la; després podràs descarregar l'informe.",
+                                        can_download=False)
+        elif resum.ruta is None:
             self.study.set_report_state("Sense resultats no es pot fer l'informe.", can_download=False)
         elif not saver.export_allowed():
             self.study.set_report_state("Exportació desactivada per als casos clínics fins que l'organització "

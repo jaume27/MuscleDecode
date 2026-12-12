@@ -53,6 +53,8 @@ class StudyView(QWidget):
     newPatientRequested = Signal()
     expertRequested = Signal()
     openSavedRequested = Signal()
+    thighMarkRequested = Signal(int)        # 0 = inici de la cuixa, 1 = final (al tall que es veu)
+    thighMeasureRequested = Signal()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -97,12 +99,37 @@ class StudyView(QWidget):
         modes.addStretch(1)
         hint = QLabel("Roda del ratolí: canviar de tall · Ctrl + roda: zoom · botó dret: contrast")
         hint.setStyleSheet("color: palette(mid); font-size: 11px;")
+        # Marcar la cuixa (quan no hi ha contorns per múscul): inici, final i «Mesurar la cuixa»
+        self.thigh_bar = QWidget()
+        self.thigh_bar.setObjectName("thigh")
+        self.thigh_bar.setStyleSheet("#thigh { border: 1px solid #378ADD; border-radius: 8px; }")
+        tb = QVBoxLayout(self.thigh_bar)
+        self.thigh_text = QLabel("")
+        self.thigh_text.setWordWrap(True)
+        self.first_button = QPushButton("Aquí comença la cuixa")
+        self.first_button.setToolTip("Ves amb la roda del ratolí al primer tall de cuixa (sota el maluc) i prem")
+        self.last_button = QPushButton("Aquí acaba la cuixa")
+        self.last_button.setToolTip("Ves a l'últim tall de cuixa (sobre el genoll) i prem")
+        self.measure_button = QPushButton("Mesurar la cuixa")
+        self.measure_button.setStyleSheet("QPushButton { font-weight: 600; }")
+        self.first_button.clicked.connect(lambda: self.thighMarkRequested.emit(0))
+        self.last_button.clicked.connect(lambda: self.thighMarkRequested.emit(1))
+        self.measure_button.clicked.connect(self.thighMeasureRequested.emit)
+        trow = QHBoxLayout()
+        trow.addWidget(self.first_button)
+        trow.addWidget(self.last_button)
+        trow.addStretch(1)
+        trow.addWidget(self.measure_button)
+        tb.addWidget(self.thigh_text)
+        tb.addLayout(trow)
+        self.thigh_bar.hide()
         left = QWidget()
         ll = QVBoxLayout(left)
         ll.setContentsMargins(0, 0, 0, 0)
         ll.addLayout(modes)
         ll.addWidget(self.viewer, 1)
         ll.addWidget(hint)
+        ll.addWidget(self.thigh_bar)
 
         # --- taula i gràfica ---------------------------------------------------------------------
         self.table_title = QLabel("Resultats per múscul")
@@ -133,7 +160,8 @@ class StudyView(QWidget):
         rl.addWidget(self.table_title)
         rl.addWidget(self.table, 3)
         rl.addWidget(self.summary)
-        rl.addWidget(QLabel("Greix al llarg de la cuixa"))
+        self.plot_title = QLabel("Greix al llarg de la cuixa")
+        rl.addWidget(self.plot_title)
         rl.addWidget(self.plot, 2)
 
         split = QSplitter()
@@ -190,6 +218,12 @@ class StudyView(QWidget):
         self._apply_mode()
         self._fill_table(resum)
         self._fill_plot(perfil)
+
+    def set_thigh_state(self, text: Optional[str], *, can_measure: bool = False) -> None:
+        """Barra «marcar la cuixa»: None l'amaga."""
+        self.thigh_bar.setVisible(text is not None)
+        self.thigh_text.setText(text or "")
+        self.measure_button.setEnabled(can_measure)
 
     def set_report_state(self, text: str, *, can_download: bool, saved: bool = False) -> None:
         self.status.setText(text)
@@ -266,6 +300,8 @@ class StudyView(QWidget):
     def _fill_plot(self, perfil) -> None:
         self.plot.clear()
         self.plot.setYRange(0, 100, padding=0.02)
+        self.plot.setVisible(perfil is not None)
+        self.plot_title.setVisible(perfil is not None)
         if perfil is None:
             return
         talls, d, e = perfil

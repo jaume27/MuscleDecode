@@ -4,6 +4,7 @@ Fantomes sintètics de `tools/r1_estudis_demo.py`; cap dada real.
 """
 from __future__ import annotations
 
+import dataclasses
 import os
 import sys
 import time
@@ -153,3 +154,45 @@ def test_musclemap_is_used_automatically_only_when_ready(qapp, win, monkeypatch)
     s.anotacions["x"] = object()                        # contorns experts: sempre aquests
     assert p._auto_font() == "expert"
     s.anotacions.clear()
+
+
+def test_marking_the_thigh_measures_it_from_the_study_screen(qapp, win, tmp_path):
+    p = win.presenter
+    win._open_ref(build_refs(None, True, compartiments=True)[-1])
+    _wait(qapp, win)
+    s = win.session
+    assert win.stack.currentWidget() is win.study and s.compartiments is not None
+    assert win.study.thigh_bar.isVisible() and "proposta automàtica" in win.study.thigh_text.text()
+    win.study.viewer.set_slice(3)
+    win.study.first_button.click()
+    assert not win.study.measure_button.isEnabled()
+    win.study.viewer.set_slice(9)
+    win.study.last_button.click()
+    assert win.study.measure_button.isEnabled() and "del tall 4 al tall 10" in win.study.thigh_text.text()
+    win.study.measure_button.click()
+    _wait(qapp, win)
+    assert (s.compartiments.first, s.compartiments.last) == (3, 9)
+    assert resum_estudi(s).ruta == "compartiments" and win.study.table.rowCount() == 3
+    assert "talls 4 a 10" in win.study.thigh_text.text()
+
+
+def test_unknown_station_gets_an_automatic_thigh_interval(qapp, win, monkeypatch):
+    import muscledecode.processing.segmentation.localization as loc
+    from muscledecode.app.usecases import run_analysis as ra
+    calls = []
+    real = loc.localitza_cuixa
+
+    def spy(vol, params=None):
+        calls.append(vol.data.shape)
+        return real(vol, params)
+
+    monkeypatch.setattr(loc, "localitza_cuixa", spy)
+    win._open_ref(build_refs(None, True, compartiments=True)[-1])
+    _wait(qapp, win)
+    s = win.session
+    t1 = s.fused["T1"]                                   # estació desconeguda: no se sap quina part és cuixa
+    s.fused["T1"] = dataclasses.replace(t1, estacions=tuple((None, uid) for _, uid in t1.estacions))
+    s.reset_compartiments()
+    interval = ra.RunAnalysis(s, win.bus, win.presenter.config)._interval_cuixa()
+    assert calls and (interval is None or 0 <= interval[0] <= interval[1] < s.fused["T1"].volume.data.shape[0])
+    assert any(st["pas"] == "localitzacio_cuixa" for st in s.analisi)

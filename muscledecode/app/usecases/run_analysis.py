@@ -210,15 +210,42 @@ class RunAnalysis:
         s.resultat = {"estat": estat, "pas": pas, "motiu": motiu}
         # Una fusió amb estació desconeguda pot incloure pelvis i cama.
         # En aquest cas esperem que el revisor indiqui la cuixa sobre el volum fusionat.
+        # Si no se sap quina part és cuixa, la proposa la localització automàtica (PO-13): és una proposta
+        # que el metge veu i pot canviar marcant l'inici i el final de la cuixa.
         preview = SegmentThighs(s)
-        if preview.available() and all(est == "cuixa" for est, _ in s.fused["T1"].estacions):
-            try:
-                preview.execute(0, s.fused["T1"].volume.data.shape[0] - 1)
-            except SegmentationError as exc:
-                s.analisi.append({"pas": "compartiments", "estat": "pendent", "detall": str(exc)})
+        if preview.available():
+            if all(est == "cuixa" for est, _ in s.fused["T1"].estacions):
+                interval = (0, s.fused["T1"].volume.data.shape[0] - 1)
+            else:
+                interval = self._interval_cuixa()
+            if interval is not None:
+                try:
+                    preview.execute(*interval)
+                except SegmentationError as exc:
+                    s.analisi.append({"pas": "compartiments", "estat": "pendent", "detall": str(exc)})
         detall = f"config sha256={self.config.sha256[:12]} estat={estat}" + (f" pas={pas}" if pas else "")
         s.audit.append(AuditEntry("analisi", detall, usuari=s.usuari))
         self.bus.publish(AnalysisFinished(ok=estat in ("completa", "parcial"), estat=estat, pas=pas, motiu=motiu))
+
+    def _interval_cuixa(self) -> Optional[tuple[int, int]]:
+        """Proposta automàtica de l'interval de cuixa quan l'estació no és coneguda (PO-13)."""
+        from muscledecode.processing.segmentation.localization import localitza_cuixa
+        s = self.session
+        vol = s.derived["n4_T1"] if "n4_T1" in s.derived else s.fused["T1"].volume
+        try:
+            loc = localitza_cuixa(vol)
+        except Exception as exc:  # noqa: BLE001 - sense proposta, el metge marca la cuixa a mà
+            s.analisi.append({"pas": "localitzacio_cuixa", "estat": "pendent", "detall": type(exc).__name__})
+            return None
+        if loc.interval is None:
+            s.analisi.append({"pas": "localitzacio_cuixa", "estat": "pendent",
+                              "detall": f"sense proposta ({loc.abstencio}): cal marcar la cuixa"})
+            return None
+        a, b = int(loc.interval[0]), int(loc.interval[1])
+        s.analisi.append({"pas": "localitzacio_cuixa", "estat": "fet",
+                          "detall": f"talls {a + 1}–{b + 1}, proposta automàtica que cal revisar"})
+        s.audit.append(AuditEntry("localitzacio_cuixa", f"interval {a}–{b} proposat", usuari=s.usuari))
+        return a, b
 
     def _cadena(self, by_seq: dict[str, list], seqs: list[str], qc_params: dict, fus_params: dict) -> None:
         s, et = self.session, self.etapes

@@ -321,7 +321,7 @@ def profile_rgb(talls, d, e, w: int = 900, h: int = 300) -> np.ndarray:
     qp.end()
     ptr = img.constBits()
     arr = np.frombuffer(ptr, dtype=np.uint8, count=img.sizeInBytes()).reshape(h, img.bytesPerLine())
-    return np.ascontiguousarray(arr[:, : w * 3].reshape(h, w, 3))
+    return arr[:, : w * 3].reshape(h, w, 3).copy()          # còpia: la memòria del QImage s'allibera
 
 
 def study_images(session) -> dict[str, np.ndarray]:
