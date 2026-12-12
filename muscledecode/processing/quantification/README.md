@@ -189,3 +189,28 @@ python -m pytest -q tests/unit/quantification/test_compartments_morphometry.py
 ## Tests
 
 `tests/unit/quantification/`: `test_gmm1d.py` (EM, scikit-learn, BIC, mitjana fixa, variància comuna), `test_fat_t1_api.py` (contracte, validació, `no_avaluable`, immutabilitat), `test_fat_t1_metodes.py` (resultats exactes a mà, MidGrey, focus), `test_fat_t1_fantoma.py` (exactitud, patrons, gradients, errors de contorn), `test_fat_t1_seguretat.py` (no escriu ni obre la xarxa), `test_integracio_r2_r3.py` (fusió i QC del Pol + greix T1).
+
+## JA-13 · Fracció d'àrea de greix T1 per compartiment de cuixa
+
+Després de validar l'orientació i el QC, cal passar el volum T1 corregit i la segmentació a la mateixa graella.
+
+```python
+from muscledecode.processing.quantification.compartment_fat import greix_t1_compartiments
+
+resultats = greix_t1_compartiments(
+    t1, segmentacio,
+    exclusions_qc=qc.mascares_exclusio,
+    exclusions_per_regio=exclusions_locals,
+)
+dreta = resultats["cuixa.compartiment_anterior.D"]
+mesura = dreta.fraccio_area_greix_t1
+```
+
+- Amb PO-9, si s'ha segmentat un retall, cal reinserir-lo amb `reinsereix_resultat` abans de passar el T1 complet. Es respecten l'interval inclusiu i les omissions amb índexs absoluts. Sense interval es considera tot el volum.
+- `exclusions_qc` conté màscares booleanes, com ara `buits_material`. S'apliquen al fons i al greix subcutani abans de normalitzar cada tall i als compartiments abans de l'ajust conjunt. `exclusions_locals` és un diccionari opcional de regió a tall i motiu, per exemple `{"cuixa.compartiment_anterior.D": {3: "truncament"}}`. La connexió amb el QC regional de PO-12 i la interfície correspon a la integració posterior.
+- `percentatge_per_tall` conserva els zeros mesurats. Un tall sense resultat té `None` i el motiu a `omissions`. La cobertura és el nombre de talls amb percentatge dividit pel nombre de talls seleccionats. `voxels_per_tall` compta els vòxels aptes abans de l'ajust. Sense convergència, la mesura queda sense valor encara que hi hagi vòxels aptes.
+- L'ajust GMM de dos components es comparteix entre les regions avaluables. Cada percentatge global es pondera per àrea vàlida. Amb 20 de 50 píxels i 80 de 100 píxels, el resultat és 100 de 150, un 66,67 %. El mètode, els paràmetres, els talls vàlids i el denominador (`n_voxels_aptes`) queden registrats a la mesura.
+- Cal mostrar **fracció d'àrea de greix T1 estimada del compartiment (%)**, la cobertura i `mesura.parametres["limitacio"]`. Pot incloure greix intermuscular. No s'ha d'interpretar com a PDFF ni atribuir a un múscul individual.
+- Mentre Q2 estigui pendent, `focus_min_mm2="pendent"` permet calcular la fracció i deixa les dues mesures de focus sense avaluar. Amb una fracció vàlida, el motiu és `LLINDAR_NO_CALIBRAT`. Es manté el comportament anterior amb llindars numèrics. El llindar de la demo es reserva als fantomes.
+
+Les proves sintètiques són a `tests/unit/quantification/test_compartment_fat.py`.
