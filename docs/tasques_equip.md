@@ -303,7 +303,7 @@ Marqueu cada casella quan la PR sigui a `main`.
 **Revisió i informe**
 - [x] Màquina d'estats i auditoria (domini)
 - [x] Informe traçable, text i HTML (domini)
-- [ ] Casos d'ús clínics (JR-4)
+- [x] Casos d'ús clínics (JR-4)
 - [ ] Revisió a la UI (JO-2)
 - [ ] Vista del fingerprint (JO-5)
 - [ ] Format de l'informe acordat (JR-7)
