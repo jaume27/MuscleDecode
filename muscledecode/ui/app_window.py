@@ -176,7 +176,11 @@ class AppWindow(QMainWindow):
             return
         resum = resum_estudi(s)
         r = s.resultat or {}
-        if resum.ruta == "muscular":
+        model = any(getattr(m, "font", None) == "preentrenat" for m in s.masks.values())
+        if resum.ruta == "muscular" and model:
+            sub = (f"{len(resum.files)} músculs mesurats a les dues cuixes. Contorns automàtics de MuscleMap: "
+                   "revisa'ls a la imatge abans de validar.")
+        elif resum.ruta == "muscular":
             sub = f"{len(resum.files)} músculs mesurats a les dues cuixes (contorns per múscul)."
         elif resum.ruta == "compartiments":
             sub = ("Sense contorns de cada múscul: es mesuren els compartiments anterior, medial i posterior "

@@ -47,3 +47,29 @@ El resultat continua sent **parcial**. Aquestes propostes requereixen revisió i
 greix intermuscular. Queden fora dels graus per múscul, de les troballes i de l'informe.
 Es conserven en memòria fins a la reanàlisi, el canvi o el tancament de l'estudi.
 Vegeu [mètode i limitacions del pla B](docs/r2_segmentacio.md).
+
+## Segmentar músculs amb MuscleMap (opcional)
+
+Si l'estudi no porta contorns experts, MuscleMap pot proposar el contorn de cada múscul de la cuixa. Després,
+l'anàlisi continua igual: graus, empremta, troballes i informe. És la resposta de treball a Q3 i Q4
+([PO-14](docs/r2_viabilitat_segmentacio.md)): un model local, a la CPU, que mai es descarrega en execució.
+
+1. Instal·leu les dependències opcionals: `python -m pip install torch "monai>=1.4"`.
+2. L'organització posa els dos fitxers del model de cos sencer de MuscleMap a la mateixa carpeta:
+   `contrast_agnostic_wholebody_model.pth` i `.json`.
+3. Anoteu-ne el SHA-256 (`shasum -a 256 …pth`) i creeu un fitxer de configuració **local, fora del repositori**
+   (p. ex. `~/MuscleMap/muscledecode_local.yaml`). Hi va només la secció que canvia; la resta surt de
+   `config/default.yaml`:
+
+   ```yaml
+   musclemap:
+     model: /ruta/a/contrast_agnostic_wholebody_model.pth
+     sha256: <SHA-256 del .pth>
+   ```
+
+   Obriu l'aplicació amb `python -m muscledecode.ui.main --demo-compartiments --config ~/MuscleMap/muscledecode_local.yaml`.
+   No poseu mai aquesta ruta a `config/default.yaml` ni a Git.
+4. Obriu l'estudi i premeu **Segmentar músculs (MuscleMap)**. A la CPU pot trigar uns minuts.
+
+Els contorns surten com a `font: preentrenat` i amb revisió requerida, i les troballes, com a proposades.
+**Analitzar** torna a la ruta habitual. Si el model no hi és, el botó queda desactivat i en diu el motiu.

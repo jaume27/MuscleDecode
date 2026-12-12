@@ -1,6 +1,6 @@
 """Vista «Revisió» (7.3), disposició del mockup i de Starviewer.
 
-    [ Sèrie ▾ ]                                  [ Analitzar ] [ Graus experts… ] [ Tancar estudi ]
+    [ Sèrie ▾ ]          [ Analitzar ] [ Segmentar músculs (MuscleMap) ] [ Graus experts… ] [ Tancar estudi ]
     [ Finestra/nivell | Desplaçar | Zoom | Mesurar | Vista inicial | Finestra ▾ | Vistes ▾ | Sinc. ]
     ┌ sèries ┐┌──────────── visors (1×1 · 1×2 · 2×2) ────────────┐┌ Músculs · Troballes · Anàlisi ┐
     │ miniat.││  text a les cantonades, D/E A/P als costats       ││                               │
@@ -43,6 +43,9 @@ class ReviewView(QWidget):
         self.volume_combo = QComboBox()
         self.volume_combo.setToolTip("Sèrie que es veu a la vista activa")
         self.analyze_button = QPushButton("Analitzar")
+        # PO-14: contorns per múscul de MuscleMap quan l'estudi no en porta d'experts (opcional)
+        self.musclemap_button = QPushButton("Segmentar músculs (MuscleMap)")
+        self.musclemap_button.hide()
         self.expert_button = QPushButton("Graus experts…")      # Ruta C (JO-6)
         self.expert_button.setToolTip("Carregar un CSV de graus experts (format provisional, Q9)")
         self.close_button = QPushButton("Tancar estudi")
@@ -50,6 +53,7 @@ class ReviewView(QWidget):
         top.addWidget(QLabel("Sèrie:"))
         top.addWidget(self.volume_combo, 1)
         top.addWidget(self.analyze_button)
+        top.addWidget(self.musclemap_button)
         top.addWidget(self.expert_button)
         top.addWidget(self.close_button)
 
@@ -181,6 +185,7 @@ class ReviewView(QWidget):
         self.grid.clear()
         self.series.clear()
         self.thigh_panel.hide()
+        self.musclemap_button.hide()
         self.mask_title.setText("Músculs")
         self.muscles.set_muscles([])
         self.findings.clear()

@@ -17,6 +17,7 @@ from muscledecode.app import (
     BuildReport,
     CloseStudy,
     Config,
+    EstatMuscleMap,
     EventBus,
     OpenStudy,
     ReviewError,
@@ -24,6 +25,8 @@ from muscledecode.app import (
     SaveFinalReport,
     SegmentThighs,
     Session,
+    estat_musclemap,
+    load_config,
     valida_usuari,
 )
 from muscledecode.app.usecases.run_analysis import VERSIO_MUSCLEDECODE
@@ -75,7 +78,8 @@ class ReviewPresenter(QObject):
 
         study_list.openRequested.connect(self.open_study)
         review.volume_combo.currentIndexChanged.connect(self._show_selected)
-        review.analyze_button.clicked.connect(self.analyze)
+        review.analyze_button.clicked.connect(lambda: self.analyze())
+        review.musclemap_button.clicked.connect(self.analyze_musclemap)
         review.first_button.clicked.connect(lambda: self._mark(0))
         review.last_button.clicked.connect(lambda: self._mark(1))
         review.segment_button.clicked.connect(self.segment)
@@ -126,7 +130,26 @@ class ReviewPresenter(QObject):
         self.busy = busy
         self.study_list.setEnabled(not busy)
         self.review.set_enabled(self.session.is_open and not busy)
+        self._refresh_musclemap()
         self.busyChanged.emit(busy)
+
+    def _config(self) -> Config:
+        if self.config is None:
+            self.config = load_config()
+        return self.config
+
+    def _refresh_musclemap(self) -> None:
+        """PO-14: el botó surt si MuscleMap està configurat i l'estudi no porta contorns experts."""
+        s, b = self.session, self.review.musclemap_button
+        try:
+            estat = estat_musclemap(self._config())
+        except Exception as exc:  # noqa: BLE001 - una configuració il·legible no ha de tombar la UI
+            estat = EstatMuscleMap(True, False, f"configuració il·legible ({type(exc).__name__})")
+        visible = estat.configurat and s.is_open and not s.anotacions
+        b.setVisible(visible)
+        b.setEnabled(visible and estat.disponible and not self.busy)
+        b.setToolTip(("Contorns per múscul de MuscleMap (model local). Cal revisar-los. "
+                      if estat.disponible else "No disponible: ") + estat.motiu)
 
     def open_study(self, ref) -> None:
         if self.busy:
@@ -137,13 +160,19 @@ class ReviewPresenter(QObject):
         self.pool.submit(lambda: OpenStudy(self.session, self.bus).execute(ref),
                          lambda _: self._on_opened(), self._on_error)
 
-    def analyze(self) -> None:
+    def analyze(self, font: str = "expert") -> None:
         if self.busy or not self.session.is_open:
             return
+        self.session.font_contorns = font if font in ("expert", "musclemap") else "expert"
         self._set_busy(True)
         self.progressChanged.emit(0)
         self.pool.submit(lambda: RunAnalysis(self.session, self.bus, self.config).execute(),
                          lambda _: self._on_analyzed(), self._on_error)
+
+    def analyze_musclemap(self) -> None:
+        """Torna a analitzar amb els contorns de MuscleMap (pot trigar uns minuts a la CPU)."""
+        self.statusChanged.emit("Segmentant els músculs amb MuscleMap…")
+        self.analyze("musclemap")
 
     def _mark(self, index: int) -> None:
         if self.busy:
@@ -230,7 +259,9 @@ class ReviewPresenter(QObject):
 
     def _set_masks(self) -> None:
         preview = self.session.compartiments
-        self.review.mask_title.setText("Compartiments · àrea del tall" if preview else "Músculs")
+        model = any(getattr(m, "font", None) == "preentrenat" for m in self.session.masks.values())
+        self.review.mask_title.setText("Compartiments · àrea del tall" if preview else
+                                       "Músculs · MuscleMap (cal revisar-los)" if model else "Músculs")
         self.review.muscles.set_muscles(preview.masks if preview else self.session.masks)
 
     def _slice_changed(self, k: int) -> None:
@@ -554,7 +585,18 @@ class ReviewPresenter(QObject):
         self.refresh_report()
         self.studyShown.emit()
         if self.auto_analyze:
-            self.analyze()
+            self.analyze(self._auto_font())
+
+    def _auto_font(self) -> str:
+        """Interfície simple: sense contorns experts i amb MuscleMap a punt, l'anàlisi el fa servir sol.
+        Als fantomes sintètics no (MuscleMap no hi reconeix res); el botó del mode expert continua."""
+        s = self.session
+        if s.anotacions or s.sintetic:
+            return "expert"
+        try:
+            return "musclemap" if estat_musclemap(self._config()).disponible else "expert"
+        except Exception:  # noqa: BLE001 - una configuració il·legible no ha d'aturar l'obertura
+            return "expert"
 
     def _on_progress(self, ev: AnalysisProgress) -> None:
         self.progressChanged.emit(int(round(ev.percent)))
@@ -588,7 +630,13 @@ class ReviewPresenter(QObject):
         if SegmentThighs(s).available():
             self.review.tabs.setCurrentIndex(0)
             self._focus_preview()
-        if s.fingerprint is None and s.compartiments is not None:
+        model = any(getattr(m, "font", None) == "preentrenat" for m in s.masks.values())
+        if model:
+            self.statusChanged.emit(f"Contorns de MuscleMap ({len(s.masks)} músculs): cal revisar-los.")
+        elif s.font_contorns == "musclemap":
+            seg = next((st for st in s.analisi if st["pas"] == "segmentacio"), {})
+            self.statusChanged.emit(f"MuscleMap: {seg.get('detall') or 'sense contorns'}")
+        elif s.fingerprint is None and s.compartiments is not None:
             self.statusChanged.emit("Anàlisi feta: sense contorns de cada múscul, es mesuren els compartiments "
                                     "de la cuixa.")
         elif r.get("estat") == "completa":

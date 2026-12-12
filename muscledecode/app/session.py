@@ -72,6 +72,9 @@ class Session:
     compartiments_rev: int = 0
     # Interfície simple: probabilitat de greix per vòxel de cada múscul (ResultatGreixT1), per al heatmap
     mapes_greix: dict = field(default_factory=dict)
+    # PO-14: d'on surten els contorns per múscul si l'estudi no en porta d'experts.
+    # "expert" (per defecte) o "musclemap" (el metge ho ha demanat amb «Segmentar músculs»).
+    font_contorns: str = "expert"
 
     def reset_compartiments(self) -> None:
         """Invalida contorns, mesures i decisions de compartiments: cap resposta antiga no hi torna."""
@@ -112,6 +115,7 @@ class Session:
         self.reset_compartiments()
         self.study = None
         self.sintetic = False
+        self.font_contorns = "expert"
         self.decisions.clear()
         self.fingerprint = None
         self.qc = None

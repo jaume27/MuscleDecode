@@ -142,3 +142,39 @@ Els mentors encara no han respost Q3 i Q4. Per poder avançar, l'equip pren aque
    - comparar amb contorns experts (`compara_mascares`);
    - registrar-ho a l'EQ-10.
 4. **Ruta C:** es manté. MuscleMap no està entrenat en pacients pediàtrics ni en músculs molt infiltrats, i cada màscara porta `revisio_requerida=True`.
+
+### 7.1 A la interfície (`r2/musclemap-ui`)
+
+Feta amb el vistiplau de Joan, propietari d'`app/`, `ui/` i `config/`.
+
+- **Configuració:** secció `musclemap` de `config/default.yaml` (`model`, `sha256`, `dispositiu`, `solapament`). Per defecte, `model: null`: MuscleMap està desactivat i el botó no surt.
+- **Botó «Segmentar músculs (MuscleMap)»:**
+  - Surt si MuscleMap està configurat i l'estudi no porta contorns experts.
+  - Està actiu si hi ha els fitxers del model, `torch` i `monai`. Si no, el text d'ajuda en diu el motiu.
+  - Torna a fer l'anàlisi amb `Session.font_contorns = "musclemap"`. **Analitzar** torna a la font experta.
+- **Anàlisi:** sense contorns experts i amb MuscleMap demanat, el pas `segmentacio` fa servir MuscleMap sobre la T1 fusionada.
+  - Es conserven només els músculs trobats.
+  - Si el model no es pot fer servir, el pas queda pendent amb el codi (`MODEL_NO_DISPONIBLE`, `HASH_PESOS`, `DEPENDENCIA_ABSENT`…) i es proposa el pla B com sempre.
+  - El model es carrega una vegada i es reutilitza.
+  - L'auditoria registra el model, la versió, la llicència i el hash.
+- **Traçabilitat:** cada regió de l'empremta porta `segmentacio.font = "preentrenat"` i `revisio_requerida = true`. La llista de músculs es titula «Músculs · MuscleMap (cal revisar-los)».
+- **Proves:**
+  - `tests/unit/app/test_app_musclemap.py`: configuració, disponibilitat, anàlisi completa amb un segmentador fals, sense model i tancar l'estudi.
+  - `tests/unit/ui/test_ui_musclemap.py`: el botó surt o no segons la configuració i els contorns; el clic, el títol i el retorn a **Analitzar**.
+
+### 7.2 Prova amb els pesos reals i configuració local
+
+- **Pesos:** MuscleMap de cos sencer 1.4 (Zenodo 10.5281/zenodo.21929873, MIT). Són un `.pth` de 104.884.148 octets i un `.json`; les MD5 coincideixen amb les de Zenodo. Es guarden **fora del repositori** i no van mai a Git.
+- **El `.json` real passa `carrega_config`:**
+  - UNet 2D amb canals 64–1024, `LeakyReLU`, normalització d'instància, 114 sortides;
+  - `roi_size` 256 × 256 i `pix_dim` [1, 1, −1];
+  - 113 etiquetes: 26 músculs de cuixa, fèmur i ròtula com a referències, i la resta s'ignora.
+  - La versió es llegeix de `model.version`.
+- **Configuració local:** `python -m muscledecode.ui.main --config FITXER`. El fitxer porta només les seccions que canvien, que se superposen clau a clau a `config/default.yaml`. Una secció desconeguda és un error, i el SHA-256 de proveniència cobreix tots dos fitxers.
+- **Execució real** (CPU, estudi sintètic `sintetic_07`, 14 talls de 128 × 224):
+  - l'anàlisi sencera triga 9,8 s i arriba a `completa`;
+  - l'auditoria registra model, versió 1.4, llicència MIT i hash;
+  - sobre el fantoma, que és un dibuix esquemàtic i no una cuixa real, MuscleMap gairebé no hi reconeix res: una sola màscara de 3 vòxels.
+- **Pendent:**
+  - **Qualitat:** només es pot valorar amb imatges reals, dins l'entorn autoritzat.
+  - **Mida mínima de màscara:** falta decidir si cal fixar-ne una abans de mesurar.
