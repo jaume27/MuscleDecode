@@ -32,7 +32,7 @@ def _e(x) -> str:
     return _html.escape(str(x), quote=True)
 
 
-def reference_slice(session, key: str = "fusio_T1") -> Optional[tuple[np.ndarray, int, str]]:
+def reference_slice(session, key: str = "fusio_T1", masks_src=None) -> Optional[tuple[np.ndarray, int, str]]:
     """(RGB uint8, tall, clau) del tall amb més múscul del volum `key`, amb els contorns a sobre."""
     vol = session.derived.get(key) or session.volumes.get(key)
     if vol is None:
@@ -42,7 +42,7 @@ def reference_slice(session, key: str = "fusio_T1") -> Optional[tuple[np.ndarray
         key = keys[0]
         vol = session.derived.get(key) or session.volumes.get(key)
     data, aff = np.asarray(vol.data), np.asarray(vol.geometry.affine_ras, dtype=float)
-    masks = {k: np.asarray(m.data, dtype=bool) for k, m in session.masks.items()
+    masks = {k: np.asarray(m.data, dtype=bool) for k, m in (session.masks if masks_src is None else masks_src).items()
              if np.asarray(m.data).shape == data.shape
              and np.allclose(np.asarray(m.geometry.affine_ras), aff, atol=1e-4)}
     if masks:
@@ -143,6 +143,98 @@ def build_report_html(session, report_html: str, *, image: bool = True, versio: 
     parts.append("</ul><p class='peu'>MuscleDecode · eina de recerca amb el metge al centre: cada troballa ha "
                  "estat revisada pel metge i cada frase de l'informe està enllaçada a una dada de l'empremta. "
                  "Document generat en memòria i desat només on ha triat el metge.</p></body></html>")
+    return "".join(parts)
+
+
+_DECISIONS = {"acceptada": "acceptada", "rebutjada": "rebutjada", "no_avaluable": "no avaluable"}
+
+
+def build_compartments_html(session, *, image: bool = True, versio: str = "",
+                            ara: Optional[datetime] = None) -> str:
+    """JO-15 · Informe dels compartiments de cuixa revisats pel metge (via sense contorns per múscul).
+
+    Només hi surten mesures C2 (JA-15) de la versió de contorns que el metge ha revisat. Una regió
+    rebutjada o no avaluable no dona cap valor. Sense grau Mercuri ni empremta: són àrees, volum i
+    proporció de greix T1 per compartiment, una proposta revisada, no una classificació.
+    """
+    from muscledecode.app.usecases.segment_thighs import ReviewCompartments
+    from muscledecode.ui.widgets.compartment_panel import comparison_text, measure_text, region_label
+    s, p = session, session.compartiments
+    ara = ara or datetime.now()
+    pseud = s.study.id_pseudonim if s.study is not None else "—"
+    rv = ReviewCompartments(s)
+    c2 = p.c2.c2 if p is not None and p.c2 is not None else None
+    parts = [
+        "<html><head><meta charset='utf-8'><style>"
+        "body{font-family:'Segoe UI',Arial,sans-serif;font-size:10pt;color:#16191c}"
+        "h1{font-size:17pt;margin:0 0 2pt 0} h2{font-size:12.5pt;margin:12pt 0 4pt 0;color:#185FA5}"
+        "table{border-collapse:collapse} td,th{border:1px solid #c9ced3;padding:3px 6px}"
+        "th{background:#eef1f4;text-align:left} .meta{color:#5e666d} .peu{color:#5e666d;font-size:8.5pt}"
+        "</style></head><body>",
+        "<h1>Informe de RM muscular · compartiments de cuixa</h1>",
+        f"<p class='meta'>Pacient: <b>{_e(pseud)}</b> &nbsp;·&nbsp; Generat: {ara:%d/%m/%Y %H:%M}"
+        f" &nbsp;·&nbsp; Revisat per: {_e(s.usuari or '—')} &nbsp;·&nbsp; MuscleDecode {_e(versio)}</p>",
+    ]
+    if s.sintetic:
+        parts.append("<table width='100%'><tr><td style='background:#FAEEDA;border:1px solid #BA7517;"
+                     "color:#633806;padding:6px'><b>ESTUDI SINTÈTIC</b> — imatges i resultats d'un fantoma "
+                     "generat per ordinador, per fer proves. No és un informe clínic.</td></tr></table>")
+    if p is None or c2 is None:
+        parts.append("<p>No hi ha mesures de compartiments.</p></body></html>")
+        return "".join(parts)
+    parts.append("<h2>Resum</h2><table>"
+                 f"<tr><th>Interval de cuixa</th><td>talls {p.first + 1}–{p.last + 1} ({_e(p.source)})</td></tr>"
+                 f"<tr><th>Versió dels contorns</th><td>{p.versio}"
+                 + (" (amb correccions del metge)" if p.versio > 1 else "") + "</td></tr>"
+                 f"<tr><th>Talls amb omissions</th><td>{len(p.omissions)}</td></tr>"
+                 f"<tr><th>Esquema de resultats</th><td>{_e(c2.versio_esquema)}"
+                 + (" · PROVISIONAL" if getattr(c2, "provisional", False) else "") + "</td></tr></table>")
+    if image:
+        parts.append(f"<h2>Imatge de referència</h2><p><img src='{IMATGE_URL}' width='420'></p>"
+                     "<p class='meta'>Tall amb més superfície dels compartiments, amb els contorns revisats. "
+                     "Convenció radiològica: la dreta del pacient és a l'esquerra de la imatge.</p>")
+    parts.append("<h2>Mesures per compartiment</h2><p class='meta'>n/a = no avaluable (amb el motiu). "
+                 "Greix T1 = proporció de l'àrea amb senyal de greix en T1 (no és PDFF).</p><table><tr>"
+                 "<th>Regió</th><th>Revisió</th><th>Cobertura</th><th>Àrea màx. (mm²)</th>"
+                 "<th>Àrea mitjana (mm²)</th><th>Volum (cm³)</th><th>Greix T1 (%)</th></tr>")
+    for rid in rv.regions():
+        st = rv.status(rid)
+        try:
+            reg = c2.region(rid)
+        except KeyError:
+            reg = None
+        if reg is None or st != "acceptada":
+            vals = ["—"] * 4
+            cob = "—"
+        else:
+            vals = [measure_text(reg.mesures.get(n), d) for n, d in
+                    (("area_maxima", 1), ("area_mitjana", 1), ("volum_interval", 2), ("greix_t1", 1))]
+            cob = f"{len(reg.talls_valids)}/{len(reg.talls_seleccionats)} talls"
+        parts.append(f"<tr><td>{_e(region_label(rid))}</td><td>{_e(_DECISIONS.get(st, st))}</td>"
+                     f"<td>{_e(cob)}</td>" + "".join(f"<td align='right'>{_e(v)}</td>" for v in vals) + "</tr>")
+    parts.append("</table>")
+    comps = []
+    for rid in rv.regions():
+        par = rid[:-1] + "E"
+        if rid.endswith(".D") and rv.status(rid) == rv.status(par) == "acceptada":
+            comps.append(f"<tr><td>{_e(region_label(rid).split(' · ')[0])}</td>"
+                         f"<td>{_e(comparison_text(c2, rid))}</td></tr>")
+    if comps:
+        parts.append("<h2>Comparació dreta/esquerra</h2><table><tr><th>Compartiment</th>"
+                     "<th>Diferència D/E</th></tr>" + "".join(comps) + "</table>")
+    if s.qc is not None and s.qc.incidencies:
+        parts.append("<h2>Qualitat de la imatge</h2><ul>")
+        parts += [f"<li>{_e(i['tipus'])} ({_e(i['abast'])}): {_e(i['efecte'])}</li>" for i in s.qc.incidencies]
+        parts.append("</ul>")
+    if p.avisos:
+        parts.append("<h2>Avisos de les mesures</h2><ul>" + "".join(f"<li>{_e(a)}</li>" for a in p.avisos) + "</ul>")
+    n_corr = sum(1 for a in s.audit if a.accio == "correccio_contorn")
+    n_dec = sum(1 for a in s.audit if a.accio == "decisio_compartiment")
+    parts.append(f"<h2>Traçabilitat</h2><ul><li>Correccions de contorn: {n_corr}</li>"
+                 f"<li>Decisions del metge registrades a l'auditoria: {n_dec}</li></ul>"
+                 "<p class='peu'>MuscleDecode · eina de recerca. Contorns automàtics per compartiment revisats "
+                 "pel metge: no són contorns de cada múscul ni un grau Mercuri. Document generat en memòria i "
+                 "desat només on ha triat el metge.</p></body></html>")
     return "".join(parts)
 
 

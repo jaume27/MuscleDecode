@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 
 from muscledecode.ui.views.fingerprint import FingerprintView
 from muscledecode.ui.views.report import ReportView
+from muscledecode.ui.widgets.compartment_panel import CompartmentPanel
 from muscledecode.ui.widgets.findings_panel import FindingsPanel
 from muscledecode.ui.widgets.muscle_list import MuscleList
 from muscledecode.ui.widgets.series_strip import SeriesStrip
@@ -103,6 +104,9 @@ class ReviewView(QWidget):
         self.side_tabs = QTabWidget()
         self.side_tabs.addTab(muscles_page, "Músculs")
         self.side_tabs.addTab(self.findings, "Troballes")
+        self.compartments = CompartmentPanel()                   # JO-11, JO-13 i JO-14
+        self.side_tabs.addTab(self.compartments, "Compartiments")
+        self.pending_target = "troballes"                        # on porta «Anar als pendents»
         self.side_tabs.addTab(self.qc_text, "Anàlisi")
 
         centre = QWidget()
@@ -159,6 +163,9 @@ class ReviewView(QWidget):
 
     def show_pending_findings(self) -> None:
         self.tabs.setCurrentIndex(0)
+        if self.pending_target == "compartiments":
+            self.side_tabs.setCurrentWidget(self.compartments)
+            return
         self.side_tabs.setCurrentWidget(self.findings)
         self.findings.select_pending()
 
@@ -177,6 +184,8 @@ class ReviewView(QWidget):
         self.mask_title.setText("Músculs")
         self.muscles.set_muscles([])
         self.findings.clear()
+        self.compartments.clear()
+        self.pending_target = "troballes"
         self.qc_text.clear()
         self.fingerprint.clear()
         self.report.clear()

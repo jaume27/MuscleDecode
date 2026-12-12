@@ -106,6 +106,33 @@ def contour_overlay(masks: Sequence[np.ndarray], shape: tuple[int, int],
     return out
 
 
+def view_to_index(x_mm: float, y_mm: float, shape_hw: tuple[int, int], pixel_mm: tuple[float, float],
+                  flip_x: bool, flip_y: bool) -> tuple[float, float]:
+    """JO-11: punt de la vista (mm, origen a la cantonada del píxel de dalt a l'esquerra) → índexs
+    ``(fila, columna)`` de l'array ``data[k]``. El centre d'un píxel és un índex enter. Té en compte
+    l'espaiat i les inversions dels eixos de ``screen_slice``; el zoom i el desplaçament ja els desfà
+    el ViewBox en passar de l'escena a la vista."""
+    h, w = shape_hw
+    col = float(x_mm) / float(pixel_mm[0]) - 0.5
+    row = float(y_mm) / float(pixel_mm[1]) - 0.5
+    if flip_x:
+        col = (w - 1) - col
+    if flip_y:
+        row = (h - 1) - row
+    return row, col
+
+
+def index_to_view(row: float, col: float, shape_hw: tuple[int, int], pixel_mm: tuple[float, float],
+                  flip_x: bool, flip_y: bool) -> tuple[float, float]:
+    """Inversa de ``view_to_index``."""
+    h, w = shape_hw
+    if flip_x:
+        col = (w - 1) - col
+    if flip_y:
+        row = (h - 1) - row
+    return (col + 0.5) * float(pixel_mm[0]), (row + 0.5) * float(pixel_mm[1])
+
+
 def mask_slice(mask3d: np.ndarray, k: int, flip_x: bool, flip_y: bool) -> np.ndarray:
     m = np.asarray(mask3d)[k]
     if flip_x:

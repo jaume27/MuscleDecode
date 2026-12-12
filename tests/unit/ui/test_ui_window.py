@@ -358,7 +358,7 @@ def test_report_tab_explains_why_there_is_no_report(qapp, win):
     v.analyze_button.click()
     _wait(qapp, p)
     p.refresh_report()
-    assert "parcial" in v.report.status.text() and "Segmentar cuixes" in v.report.status.text()
+    assert "regions de compartiment" in v.report.status.text() and "Compartiments" in v.report.status.text()
     assert not v.report.save_button.isVisible()
 
 

@@ -131,7 +131,7 @@ class AppWindow(QMainWindow):
         for url in mime.urls():
             p = url.toLocalFile()
             if p and Path(p).is_dir():
-                return p
+                return str(Path(p))          # amb els separadors del sistema
         return None
 
     def dragEnterEvent(self, event) -> None:  # noqa: N802 - API de Qt

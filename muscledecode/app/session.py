@@ -65,6 +65,17 @@ class Session:
 
     sintetic: bool = False
     compartiments: Optional[ThighPreview] = None  # separat dels contorns experts
+    # Ronda 2 (JO-11/12/14): versions anteriors per desfer, decisions per regió i revisió de dades (C4)
+    compartiments_historial: list = field(default_factory=list)
+    compartiments_decisions: dict = field(default_factory=dict)
+    compartiments_rev: int = 0
+
+    def reset_compartiments(self) -> None:
+        """Invalida contorns, mesures i decisions de compartiments: cap resposta antiga no hi torna."""
+        self.compartiments = None
+        self.compartiments_historial.clear()
+        self.compartiments_decisions.clear()
+        self.compartiments_rev += 1
 
     @property
     def is_open(self) -> bool:
@@ -72,7 +83,7 @@ class Session:
 
     def reset_analysis(self) -> None:
         """Descarta tots els resultats d'una anàlisi anterior abans de començar (JO-8)."""
-        self.compartiments = None
+        self.reset_compartiments()
         self.analisi.clear()
         self.fused.clear()
         self.derived.clear()
@@ -93,7 +104,7 @@ class Session:
             d.clear()
         for lst in (self.audit, self.incidencies_lectura, self.series_repetides, self.analisi):
             lst.clear()
-        self.compartiments = None
+        self.reset_compartiments()
         self.study = None
         self.sintetic = False
         self.fingerprint = None

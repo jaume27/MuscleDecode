@@ -27,6 +27,25 @@ def build_refs(root: Optional[Path], demo: bool, compartiments: bool = False) ->
     return refs
 
 
+def app_icon():
+    """JO-17: icona de la finestra i de la barra de tasques, dibuixada en memòria (sense fitxers)."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap
+
+    pm = QPixmap(64, 64)
+    pm.fill(Qt.GlobalColor.transparent)
+    qp = QPainter(pm)
+    qp.setRenderHint(QPainter.RenderHint.Antialiasing)
+    qp.setBrush(QColor("#185FA5"))
+    qp.setPen(Qt.PenStyle.NoPen)
+    qp.drawRoundedRect(QRectF(2, 2, 60, 60), 12, 12)
+    qp.setPen(QColor("white"))
+    qp.setFont(QFont("Segoe UI", 22, QFont.Weight.Bold))
+    qp.drawText(QRectF(0, 0, 64, 64), Qt.AlignmentFlag.AlignCenter, "MD")
+    qp.end()
+    return QIcon(pm)
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="muscledecode", description="MuscleDecode (prototip)")
     ap.add_argument("carpeta", nargs="?", type=Path, help="carpeta d'un pacient amb fitxers DICOM (s'obre directament)")
@@ -58,6 +77,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     pg.setConfigOptions(imageAxisOrder="row-major", antialias=True)
     app = QApplication.instance() or QApplication(sys.argv[:1])
     apply_dark_theme(app)
+    app.setWindowIcon(app_icon())
     win = AppWindow(build_refs(args.root, args.demo, args.demo_compartiments), session=session, config=load_config(), auto_analyze=True)
     win.show()
     if args.carpeta is not None:

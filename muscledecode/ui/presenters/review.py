@@ -27,8 +27,9 @@ from muscledecode.app import (
     valida_usuari,
 )
 from muscledecode.app.usecases.run_analysis import VERSIO_MUSCLEDECODE
+from muscledecode.app.usecases.segment_thighs import CorrectThighContour, ReviewCompartments
 from muscledecode.model.types import ReviewDecision
-from muscledecode.ui.report_pdf import build_report_html, reference_slice, render_pdf
+from muscledecode.ui.report_pdf import build_compartments_html, build_report_html, reference_slice, render_pdf
 from muscledecode.ui.views.review import ReviewView
 from muscledecode.ui.views.study_list import StudyListView
 from muscledecode.ui.widgets.display import finding_rows, fingerprint_rows, same_grid, thumbnail
@@ -50,6 +51,7 @@ class ReviewPresenter(QObject):
     ask_user: Optional[Callable[[], Optional[str]]] = None
     ask_reason: Optional[Callable[[int], Optional[str]]] = None
     ask_save_path: Optional[Callable[[str], Optional[str]]] = None
+    ask_confirm: Optional[Callable[[str], bool]] = None
 
     def __init__(self, session: Session, bus: EventBus, study_list: StudyListView, review: ReviewView,
                  pool: Optional[WorkerPool] = None, config: Optional[Config] = None) -> None:
@@ -87,6 +89,19 @@ class ReviewPresenter(QObject):
         review.findings.sliceRequested.connect(self._show_evidence)
         review.findings.decisionRequested.connect(self.decide)
         review.report.saveRequested.connect(self.save_report)
+        cp = review.compartments                                  # JO-11, JO-13 i JO-14
+        cp.regionActivated.connect(self._go_region)
+        cp.decideRequested.connect(self.decide_compartments)
+        cp.reopenRequested.connect(self.reopen_compartments)
+        cp.drawRequested.connect(self.start_drawing)
+        cp.applyRequested.connect(self.apply_contour)
+        cp.cancelRequested.connect(self.cancel_drawing)
+        cp.deleteRequested.connect(self.delete_contour)
+        cp.undoRequested.connect(self.undo_contour)
+        self._draw_region: Optional[str] = None
+        self._draft = None
+        for v in review.grid.viewers:
+            v.contourDrawn.connect(self._contour_drawn)
         review.report.openSavedRequested.connect(self._open_saved)
         review.tabs.currentChanged.connect(lambda i: self.refresh_report() if review.tabs.widget(i) is review.report else None)
 
@@ -192,9 +207,12 @@ class ReviewPresenter(QObject):
     def _show_preview(self) -> None:
         view = self.review
         self._set_busy(False)
+        if self._draw_region is not None:
+            self._end_drawing()
         self._set_masks()
         self._show_selected()
         self._focus_preview()
+        self._refresh_compartments()
         if self.session.compartiments:
             self.statusChanged.emit("Compartiments calculats. Cal revisar els contorns.")
 
@@ -237,6 +255,141 @@ class ReviewPresenter(QObject):
             omesos = " · Talls omesos: " + ", ".join(str(k + 1) for k in ks[:8]) + ("…" if len(ks) > 8 else "")
         view.thigh_info.setText(f"Proposta per revisar · {preview.summary}{omesos}{note}")
 
+    # --- JO-11 / JO-13 / JO-14 · compartiments -------------------------------------------------------
+    def _refresh_compartments(self) -> None:
+        s, cp = self.session, self.review.compartments
+        p = s.compartiments
+        rv = ReviewCompartments(s)
+        cp.set_result(p, {rid: rv.status(rid) for rid in rv.regions()}, CorrectThighContour(s).can_undo())
+        if p is not None and s.fingerprint is None:
+            self.review.pending_target = "compartiments"
+
+    def _show_source(self) -> bool:
+        p = self.session.compartiments
+        if p is None:
+            return False
+        if self.review.volume_combo.currentText() != p.source:
+            self.review.volume_combo.setCurrentText(p.source)
+        return self.review.volume_combo.currentText() == p.source
+
+    def _go_region(self, rid: str, tall) -> None:
+        if self.busy or not self._show_source():
+            return
+        if tall is not None:
+            self.review.viewer.set_slice(int(tall))
+        self.statusChanged.emit(f"{rid} · tall {int(tall) + 1}" if tall is not None else f"{rid} · sense tall vàlid")
+
+    def decide_compartments(self, ids, decisio: str) -> None:
+        if self.busy or not ids or self.session.compartiments is None:
+            return
+        if self._ensure_user() is None:
+            self.statusChanged.emit("Cal dir qui revisa abans de decidir")
+            return
+        motiu = None
+        if decisio == "no_avaluable":
+            motiu = self.ask_reason(len(ids)) if self.ask_reason else self._dialog_reason(len(ids))
+            if not motiu:
+                return
+        try:
+            ReviewCompartments(self.session).decide(ids, decisio, motiu)
+        except ValueError as e:
+            self.statusChanged.emit(f"No s'ha pogut aplicar: {e}")
+            return
+        self._refresh_compartments()
+        self.statusChanged.emit(f"{len(ids)} regions: {decisio.replace('_', ' ')}")
+        self.refresh_report()
+
+    def reopen_compartments(self, ids) -> None:
+        if self.busy or not ids:
+            return
+        ReviewCompartments(self.session).reopen(ids)
+        self._refresh_compartments()
+        self.refresh_report()
+
+    def start_drawing(self, rid: str) -> None:
+        if self.busy or not self._show_source():
+            return
+        self._draw_region, self._draft = rid, None
+        self.review.grid.set_tool("contorn")
+        self.review.compartments.set_drawing(True, False, "Clica els punts del contorn al tall actual. "
+                                             "Doble clic o botó dret per tancar-lo.")
+
+    def _contour_drawn(self, pts) -> None:
+        if self._draw_region is None:
+            return
+        self._draft = (self.review.viewer.current_slice, [tuple(p) for p in pts])
+        self.review.compartments.set_drawing(True, True, f"Contorn de {len(pts)} punts al tall "
+                                             f"{self._draft[0] + 1}: prem «Aplicar» o «Cancel·lar».")
+
+    def _end_drawing(self) -> None:
+        self._draw_region, self._draft = None, None
+        self.review.grid.set_tool("wl")
+        self.review.toolbar.set_tool("wl")
+        self.review.compartments.set_drawing(False)
+
+    def cancel_drawing(self) -> None:
+        self._end_drawing()
+        self.statusChanged.emit("Contorn cancel·lat: no s'ha canviat res")
+
+    def apply_contour(self) -> None:
+        if self.busy or self._draw_region is None or self._draft is None:
+            return
+        rid, (k, pts) = self._draw_region, self._draft
+        self._end_drawing()
+        self._run_correction(rid, k, pts)
+
+    def delete_contour(self, rid: str) -> None:
+        if self.busy or not self._show_source():
+            return
+        k = self.review.viewer.current_slice
+        q = f"Vols esborrar el contorn de {rid} al tall {k + 1}?"
+        ok = self.ask_confirm(q) if self.ask_confirm else self._dialog_confirm(q)
+        if ok:
+            self._run_correction(rid, k, [])
+
+    def _dialog_confirm(self, text: str) -> bool:
+        from PySide6.QtWidgets import QMessageBox
+        r = QMessageBox.question(self.review, "Confirmar", text)
+        return r == QMessageBox.StandardButton.Yes
+
+    def _run_correction(self, rid: str, k: int, pts) -> None:
+        self._set_busy(True)
+        self.statusChanged.emit("Aplicant la correcció i recalculant les mesures…")
+        self.pool.submit(lambda: CorrectThighContour(self.session).execute(rid, k, pts),
+                         self._correction_done, self._correction_error)
+
+    def _correction_done(self, corr) -> None:
+        self._set_busy(False)
+        if not corr.acceptada:
+            regs = ", ".join(sorted(corr.solapaments))
+            self.statusChanged.emit(f"Correcció rebutjada: trepitja {regs}. Les dades no han canviat.")
+            self.review.compartments.set_drawing(False, False, f"Rebutjada: el contorn trepitja {regs}.")
+        else:
+            self.statusChanged.emit(f"Correcció aplicada · versió {corr.versio} dels contorns")
+        self._after_masks_changed()
+
+    def _correction_error(self, code, message) -> None:
+        self._set_busy(False)
+        self.statusChanged.emit(f"No s'ha aplicat la correcció ({code}): {message}")
+        self.review.compartments.set_drawing(False, False, f"No s'ha aplicat: {message}")
+        self._after_masks_changed()
+
+    def undo_contour(self) -> None:
+        if self.busy:
+            return
+        if CorrectThighContour(self.session).undo() is not None:
+            self.statusChanged.emit(f"Correcció desfeta · versió {self.session.compartiments.versio}")
+        self._after_masks_changed()
+
+    def _after_masks_changed(self) -> None:
+        k = self.review.viewer.current_slice
+        self._set_masks()
+        self._show_selected()
+        self.review.viewer.set_slice(k)
+        self._refresh_compartments()
+        self._slice_changed(k)
+        self.refresh_report()
+
     def load_expert_grades(self, path) -> None:
         """Ruta C (JO-6): llegeix (només lectura) un CSV de graus experts i en fa l'empremta."""
         if self.busy or not self.session.is_open:
@@ -258,6 +411,7 @@ class ReviewPresenter(QObject):
         if self.busy:
             return
         CloseStudy(self.session, self.bus).execute()
+        self._draw_region, self._draft = None, None
         self.review.clear()
         self._report_key, self._report_html, self._report_img, self.last_saved = None, None, None, None
         self.progressChanged.emit(0)
@@ -415,6 +569,7 @@ class ReviewPresenter(QObject):
                  f"{len(files)} músculs · resultat {r.get('estat', '—')}") if files else ""
         self.review.fingerprint.set_rows(files, resum)
         self.review.findings.set_rows(finding_rows(s.findings))
+        self._refresh_compartments()
         self._set_busy(False)
         self.refresh_report()
         if SegmentThighs(s).available():
@@ -496,6 +651,9 @@ class ReviewPresenter(QObject):
         rv, s = self.review.report, self.session
         saver = SaveFinalReport(s, self.bus, self.config)
         motiu = saver.blocking_reason()
+        if s.is_open and saver.route() == "compartiments":
+            self._refresh_compartments_report(saver, motiu)
+            return
         if not s.is_open or s.fingerprint is None:
             rv.set_preview(None)
             rv.set_state(self._no_report_text(motiu), pending=False, can_save=False)
@@ -522,6 +680,31 @@ class ReviewPresenter(QObject):
                          else f"Informe desat: {self.last_saved.name}", pending=False, can_save=True,
                          saved=self.last_saved is not None)
 
+    def _refresh_compartments_report(self, saver, motiu: Optional[str]) -> None:
+        """JO-15: informe dels compartiments revisats. Mai amb regions pendents o desactualitzades."""
+        rv, s = self.review.report, self.session
+        rc = ReviewCompartments(s)
+        if not rc.complete():
+            rv.set_preview(None)
+            rv.set_state(motiu or "Falten regions de compartiment per revisar.", pending=bool(rc.pending()),
+                         can_save=False)
+            return
+        p = s.compartiments
+        key = ("compartiments", id(p), tuple((r, rc.status(r)) for r in rc.regions()), s.usuari)
+        if key != self._report_key:
+            ref = reference_slice(s, p.source, p.masks)
+            self._report_img = ref[0] if ref else None
+            self._report_html = build_compartments_html(s, image=ref is not None, versio=VERSIO_MUSCLEDECODE)
+            self._report_key = key
+            self.last_saved = None
+        rv.set_preview(self._report_html, self._report_img)
+        if motiu:
+            rv.set_state(motiu, pending=False, can_save=False)
+        else:
+            rv.set_state("Informe de compartiments a punt: revisa'l aquí sota i desa'l en PDF."
+                         if self.last_saved is None else f"Informe desat: {self.last_saved.name}",
+                         pending=False, can_save=True, saved=self.last_saved is not None)
+
     def _no_report_text(self, motiu: Optional[str]) -> str:
         """Per què encara no hi ha informe i què fer a continuació (en paraules del metge)."""
         s = self.session
@@ -531,8 +714,8 @@ class ReviewPresenter(QObject):
             return "Prem «Analitzar» al Visor: l'informe es construeix a partir de l'anàlisi."
         if SegmentThighs(s).available():
             return ("L'anàlisi és parcial: no hi ha contorns de cada múscul, i sense ells encara no es pot fer "
-                    "l'informe d'aquest cas. Al Visor pots delimitar la cuixa («Segmentar cuixes») per veure "
-                    "les àrees per compartiment com a proposta per revisar.")
+                    "l'informe muscular d'aquest cas. Al Visor pots delimitar la cuixa («Segmentar cuixes»), "
+                    "revisar les sis regions a la pestanya «Compartiments» i fer-ne l'informe de compartiments.")
         if (s.resultat or {}).get("estat") == "parcial":
             return "L'anàlisi és parcial: falten dades per a l'empremta, i sense empremta no hi ha informe. Mira la pestanya «Anàlisi»."
         return motiu or "Cal analitzar l'estudi."

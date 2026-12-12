@@ -28,9 +28,10 @@ from muscledecode.ui.widgets.display import (
     orientation_labels,
     screen_slice,
     to_window_level,
+    view_to_index,
 )
 
-EINES = ("wl", "pan", "zoom", "mesura")
+EINES = ("wl", "pan", "zoom", "mesura", "contorn")
 _COLOR_TEXT = "#e6e8ea"
 _COLOR_ACTIU = "#378ADD"
 _COLOR_MESURA = (250, 199, 117)
@@ -51,7 +52,16 @@ class _ViewBox(pg.ViewBox):
         ev.accept()
 
     def mouseClickEvent(self, ev):  # noqa: N802
-        self._owner.activated.emit()
+        o = self._owner
+        o.activated.emit()
+        if o.tool == "contorn" and ev.button() == Qt.MouseButton.LeftButton:
+            p = self.mapSceneToView(ev.scenePos())
+            if ev.double():
+                o.finish_contour()
+            else:
+                o.add_vertex(p.x(), p.y())
+        elif o.tool == "contorn" and ev.button() == Qt.MouseButton.RightButton:
+            o.finish_contour()
         ev.accept()
 
     def mouseDragEvent(self, ev, axis=None):  # noqa: N802
@@ -109,6 +119,7 @@ class SliceViewer(QFrame):
     activated = Signal()
     statusChanged = Signal(str)
     measured = Signal(float)
+    contourDrawn = Signal(object)        # JO-11: llista de vèrtexs (fila, columna) del tall actual
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -135,6 +146,11 @@ class SliceViewer(QFrame):
         self.view.addItem(self.overlay)
         self._line = pg.PlotCurveItem(pen=pg.mkPen(_COLOR_MESURA, width=2))
         self._line_text = pg.TextItem("", color=_COLOR_MESURA, anchor=(0, 1))
+        self._draft: list[tuple[float, float]] = []          # vèrtexs del contorn en curs (mm de la vista)
+        self._draft_slice: Optional[int] = None
+        self._draft_line = pg.PlotCurveItem(pen=pg.mkPen("#ffd54a", width=2))
+        self.view.addItem(self._draft_line)
+        self._draft_line.setZValue(11)
         for it in (self._line, self._line_text):
             it.setZValue(10)
             self.view.addItem(it)
@@ -209,7 +225,10 @@ class SliceViewer(QFrame):
             raise ValueError(f"eina desconeguda: {tool}")
         self.tool = tool
         cursors = {"wl": Qt.CursorShape.SizeAllCursor, "pan": Qt.CursorShape.OpenHandCursor,
-                   "zoom": Qt.CursorShape.SizeVerCursor, "mesura": Qt.CursorShape.CrossCursor}
+                   "zoom": Qt.CursorShape.SizeVerCursor, "mesura": Qt.CursorShape.CrossCursor,
+                   "contorn": Qt.CursorShape.CrossCursor}
+        if tool != "contorn":
+            self.cancel_contour()
         self.graphics.viewport().setCursor(cursors[tool])
 
     def clear(self) -> None:
@@ -220,6 +239,7 @@ class SliceViewer(QFrame):
         self.image.clear()
         self.overlay.clear()
         self.clear_measure()
+        self.cancel_contour()
         self.slider.setEnabled(False)
         for lab in list(self.labels.values()) + list(self.corners.values()):
             lab.setText("")
@@ -311,6 +331,47 @@ class SliceViewer(QFrame):
         self.statusChanged.emit(f"Distància: {_coma(mm, 1)} mm")
         return mm
 
+    # --- JO-11 · dibuix de contorns ----------------------------------------------------------------
+    def _screen(self):
+        return screen_slice(self._data, self._affine, self.current_slice)
+
+    def add_vertex(self, x_mm: float, y_mm: float) -> None:
+        if self._data is None or self._pixel_mm is None:
+            return
+        if self._draft_slice is not None and self._draft_slice != self.current_slice:
+            self._draft = []
+        self._draft_slice = self.current_slice
+        self._draft.append((float(x_mm), float(y_mm)))
+        self._draw_draft()
+        self.statusChanged.emit(f"Contorn: {len(self._draft)} punts · doble clic o botó dret per acabar")
+
+    def _draw_draft(self, closed: bool = False) -> None:
+        pts = self._draft + (self._draft[:1] if closed and self._draft else [])
+        self._draft_line.setData([p[0] for p in pts], [p[1] for p in pts])
+
+    def draft_indices(self) -> list[tuple[float, float]]:
+        """Vèrtexs del contorn en curs en índexs ``(fila, columna)`` de ``data[tall]``."""
+        if self._data is None or not self._draft:
+            return []
+        ss = self._screen()
+        return [view_to_index(x, y, ss.image.shape, ss.pixel_mm, ss.flip_x, ss.flip_y) for x, y in self._draft]
+
+    def finish_contour(self) -> None:
+        pts = self.draft_indices()
+        if len(pts) < 3:
+            self.statusChanged.emit("Calen almenys 3 punts per tancar el contorn")
+            return
+        self._draw_draft(closed=True)
+        self.contourDrawn.emit(pts)
+
+    def cancel_contour(self) -> None:
+        self._draft, self._draft_slice = [], None
+        self._draft_line.setData([], [])
+
+    @property
+    def draft_slice(self) -> Optional[int]:
+        return self._draft_slice
+
     def clear_measure(self) -> None:
         self._line.setData([], [])
         self._line_text.setText("")
@@ -362,6 +423,8 @@ class SliceViewer(QFrame):
         if self._data is None:
             return
         k = self.current_slice
+        if self._draft and self._draft_slice != k:
+            self.cancel_contour()
         ss = screen_slice(self._data, self._affine, k)
         img = np.nan_to_num(ss.image, nan=float(np.nanmin(ss.image)) if np.isfinite(ss.image).any() else 0.0)
         self.image.setImage(img, autoLevels=False, levels=self._levels)

@@ -6,6 +6,8 @@ Condicions, totes alhora (si en falla una, no s'escriu res):
    ``proposada`` ni ``corregida``.
 2. L'exportació està permesa: estudis **sintètics** sempre; casos clínics només si l'organització
    ho ha autoritzat explícitament a la configuració (``informe.exportacio_autoritzada: true``).
+   (JO-15) Sense empremta, la via de **compartiments**: mesures C2 calculades i les sis regions
+   revisades pel metge sobre la versió de contorns vigent.
 3. El fitxer és on ha triat el metge (diàleg de la UI), amb extensió ``.pdf``, i la carpeta existeix.
 
 El PDF arriba com a bytes ja fets en memòria (la UI el renderitza amb Qt: ``app`` no importa Qt).
@@ -48,11 +50,39 @@ class SaveFinalReport:
             return False
         return sec.get("exportacio_autoritzada") is True
 
+    def route(self) -> Optional[str]:
+        """«muscular» (empremta i troballes), «compartiments» (JO-15) o None."""
+        s = self.session
+        if s.fingerprint is not None:
+            return "muscular"
+        if s.compartiments is not None:
+            return "compartiments"
+        return None
+
+    def _compartments_reason(self) -> Optional[str]:
+        from muscledecode.app.usecases.segment_thighs import ReviewCompartments
+        s = self.session
+        if s.compartiments.c2 is None:
+            return "Les mesures dels compartiments no s'han pogut calcular: revisa l'interval de cuixa."
+        pend = ReviewCompartments(s).pending()
+        if pend:
+            return (f"Falten {len(pend)} regions de compartiment per revisar (acceptar, rebutjar o marcar "
+                    "no avaluable) a la pestanya «Compartiments» del Visor.")
+        return None
+
     def blocking_reason(self) -> Optional[str]:
         """Per què no es pot desar ara (text per a la UI), o None si es pot."""
         s = self.session
         if not s.is_open:
             return "No hi ha cap estudi obert."
+        if self.route() == "compartiments":
+            motiu = self._compartments_reason()
+            if motiu:
+                return motiu
+            if not self.export_allowed():
+                return ("Exportació desactivada per als casos clínics: cal l'autorització de l'organització "
+                        "(informe.exportacio_autoritzada a la configuració).")
+            return None
         if s.fingerprint is None:
             return "Cal analitzar l'estudi abans de fer l'informe."
         pend = pending_findings(s)
@@ -69,7 +99,11 @@ class SaveFinalReport:
         s = self.session
         if not s.is_open:
             raise ValueError("no hi ha cap estudi obert")
-        if pending_findings(s) or not BuildReport(s, self.bus).can_close_report():
+        if self.route() == "compartiments":
+            if self._compartments_reason():
+                from muscledecode.app.usecases.segment_thighs import ReviewCompartments
+                raise ReportBlockedError(ReviewCompartments(s).pending())
+        elif pending_findings(s) or not BuildReport(s, self.bus).can_close_report():
             raise ReportBlockedError([f.id for f in pending_findings(s)])
         if not self.export_allowed():
             raise ExportNotAllowedError("exportació no autoritzada per a aquest estudi")
