@@ -45,6 +45,7 @@ from muscledecode.app.config import Config, ConfigError, load_config
 from muscledecode.app.events import AnalysisFinished, AnalysisProgress, EventBus
 from muscledecode.app.session import AuditEntry, Session
 from muscledecode.app.usecases.etapes import Etapes, etapes_de_main
+from muscledecode.app.usecases.segment_thighs import SegmentThighs
 from muscledecode.domain.grading import REFERENCIES as REF_GRADING, Thresholds
 from muscledecode.domain.knowledge import evaluate_signs, load_default_rules
 from muscledecode.domain.report import findings_from_fingerprint
@@ -206,6 +207,14 @@ class RunAnalysis:
             s.fingerprint = None
 
         s.resultat = {"estat": estat, "pas": pas, "motiu": motiu}
+        # Una fusió amb estació desconeguda pot incloure pelvis i cama.
+        # En aquest cas esperem que el revisor indiqui la cuixa sobre el volum fusionat.
+        preview = SegmentThighs(s)
+        if preview.available() and all(est == "cuixa" for est, _ in s.fused["T1"].estacions):
+            try:
+                preview.execute(0, s.fused["T1"].volume.data.shape[0] - 1)
+            except SegmentationError as exc:
+                s.analisi.append({"pas": "compartiments", "estat": "pendent", "detall": str(exc)})
         detall = f"config sha256={self.config.sha256[:12]} estat={estat}" + (f" pas={pas}" if pas else "")
         s.audit.append(AuditEntry("analisi", detall, usuari=s.usuari))
         self.bus.publish(AnalysisFinished(ok=estat in ("completa", "parcial"), estat=estat, pas=pas, motiu=motiu))
@@ -357,7 +366,7 @@ class RunAnalysis:
             res = seg.segment(base.volume, context)
         except SegmentationError as exc:
             if exc.codi == "SENSE_ANOTACIONS":
-                self._step("segmentacio", "pendent", "sense contorns experts; el segmentador automàtic és PO-5")
+                self._step("segmentacio", "pendent", "sense contorns per múscul. Pla B de cuixa disponible al visor (PO-5)")
                 return False
             raise self._falla("segmentacio", exc)
         except Exception as exc:  # noqa: BLE001

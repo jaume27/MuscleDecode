@@ -40,12 +40,12 @@ from typing import Any, Mapping, Optional
 import numpy as np
 from scipy import ndimage
 from skimage.filters import threshold_otsu
-from skimage.morphology import convex_hull_image
 
 from muscledecode.model.types import ImageVolume, MuscleId, MuscleMask
 
 from ..preproc._geometry import seq_name
 from ..preproc.bias import body_mask
+from ._hull import convex_hull_image
 from ..preproc.landmarks import Landmarks
 from .base import SegmentationError, SegmentationResult
 from .references import referencies_automatiques

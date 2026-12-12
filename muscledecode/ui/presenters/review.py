@@ -17,6 +17,7 @@ from muscledecode.app import (
     EventBus,
     OpenStudy,
     RunAnalysis,
+    SegmentThighs,
     Session,
 )
 from muscledecode.ui.views.review import ReviewView
@@ -41,6 +42,7 @@ class ReviewPresenter(QObject):
         self.study_list, self.review = study_list, review
         self.pool = pool or WorkerPool()
         self.busy = False
+        self._bounds: list[Optional[int]] = [None, None]
         self._bridge = _Bridge()
         bus.subscribe(AnalysisProgress, self._bridge.progress.emit)
         self._bridge.progress.connect(self._on_progress)
@@ -48,6 +50,10 @@ class ReviewPresenter(QObject):
         study_list.openRequested.connect(self.open_study)
         review.volume_combo.currentIndexChanged.connect(self._show_selected)
         review.analyze_button.clicked.connect(self.analyze)
+        review.first_button.clicked.connect(lambda: self._mark(0))
+        review.last_button.clicked.connect(lambda: self._mark(1))
+        review.segment_button.clicked.connect(self.segment)
+        review.viewer.sliceChanged.connect(self._slice_changed)
         review.expert_button.clicked.connect(self._ask_expert_file)
         review.close_button.clicked.connect(self.close_study)
         review.fingerprint.sliceRequested.connect(self._show_evidence)
@@ -87,6 +93,85 @@ class ReviewPresenter(QObject):
         self.progressChanged.emit(0)
         self.pool.submit(lambda: RunAnalysis(self.session, self.bus, self.config).execute(),
                          lambda _: self._on_analyzed(), self._on_error)
+
+    def _mark(self, index: int) -> None:
+        if self.busy:
+            return
+        self._bounds[index] = self.review.viewer.current_slice
+        self._update_interval()
+
+    def _update_interval(self) -> None:
+        view = self.review
+        a, b = self._bounds
+        ready = a is not None and b is not None
+        if ready:
+            lo, hi = sorted((a, b))
+            text = f"Talls {lo + 1}–{hi + 1} · {hi - lo + 1} seleccionats"
+        else:
+            text = " – ".join(str(k + 1) if k is not None else "…" for k in (a, b))
+        view.interval.setText(text)
+        view.segment_button.setEnabled(ready)
+
+    def segment(self) -> None:
+        if self.busy or None in self._bounds or self.review.volume_combo.currentText() not in ("fusio_T1", "n4_T1"):
+            return
+        first, last = sorted(self._bounds)
+        self._set_busy(True)
+        self.statusChanged.emit("Segmentant els compartiments de la cuixa…")
+        self.review.viewer.set_masks({})
+        self.review.muscles.set_muscles([])
+        self.review.thigh_info.setText("Calculant els contorns…")
+        self.pool.submit(lambda: SegmentThighs(self.session).execute(first, last),
+                         lambda _: self._show_preview(), self._segment_error)
+
+    def _segment_error(self, code, message) -> None:
+        self._show_preview()
+        self.review.thigh_info.setText(f"{message} · Revisa l’interval de cuixa i torna-ho a provar.")
+        self.statusChanged.emit(f"Sense contorns de cuixa · {code}")
+
+    def _show_preview(self) -> None:
+        view = self.review
+        self._set_busy(False)
+        self._set_masks()
+        self._show_selected()
+        self._focus_preview()
+        if self.session.compartiments:
+            self.statusChanged.emit("Compartiments calculats. Cal revisar els contorns.")
+
+    def _focus_preview(self) -> None:
+        preview = self.session.compartiments
+        if preview:
+            self._bounds = [preview.first, preview.last]
+            self.review.viewer.set_slice(preview.slices[len(preview.slices) // 2])
+        self._update_interval()
+        self._slice_changed(self.review.viewer.current_slice)
+
+    def _set_masks(self) -> None:
+        preview = self.session.compartiments
+        self.review.mask_title.setText("Compartiments · àrea del tall" if preview else "Músculs")
+        self.review.muscles.set_muscles(preview.masks if preview else self.session.masks)
+
+    def _slice_changed(self, k: int) -> None:
+        if self.busy:
+            return
+        view, preview = self.review, self.session.compartiments
+        fused = view.volume_combo.currentText() in ("fusio_T1", "n4_T1")
+        if not preview:
+            view.thigh_info.setText("Mostra el primer i l’últim tall de cuixa i marca els dos límits al visor.")
+            return
+        view.muscles.show_areas(preview, k if fused else None)
+        if not fused:
+            return
+        note = ""
+        if not preview.first <= k <= preview.last:
+            note = " · Fora de l’interval segmentat"
+        elif k in preview.omissions:
+            reasons = {"SENSE_COS": "sense cos visible", "UNA_SOLA_CUIXA": "no es distingeixen les dues cuixes",
+                       "CUIXA_SENSE_CONTRAST": "contrast insuficient", "SENSE_FEMUR": "fèmur no identificat",
+                       "SENSE_ENVOLUPANT": "no s’ha pogut delimitar el contorn"}
+            reason = preview.omissions[k]
+            note = f" · Tall {k + 1} amb omissions ({reasons.get(reason, reason)})"
+        view.thigh_info.setText(f"Proposta per revisar · {preview.summary}{note}")
 
     def load_expert_grades(self, path) -> None:
         """Ruta C (JO-6): llegeix (només lectura) un CSV de graus experts i en fa l'empremta."""
@@ -136,15 +221,21 @@ class ReviewPresenter(QObject):
         if vol is None:
             self.review.viewer.clear()
             return
+        preview = self.session.compartiments
+        fused = key in ("fusio_T1", "n4_T1")
+        self.review.thigh_panel.setVisible(fused and SegmentThighs(self.session).available())
+        self.review.muscles.setEnabled(not preview or fused)
         self.review.viewer.set_volume(vol.data, vol.geometry.affine_ras, key)
-        same = {k: m.data for k, m in self.session.masks.items()
+        masks = (preview.masks if fused else {}) if preview else self.session.masks
+        same = {k: m.data for k, m in masks.items()
                 if same_grid(m.geometry.affine_ras, m.data.shape, vol.geometry.affine_ras, vol.data.shape)}
         self.review.viewer.set_masks(same)
         self.review.viewer.set_visible_masks(self.review.muscles.visible() & set(same))
 
     def _on_opened(self) -> None:
         s = self.session
-        self.review.muscles.set_muscles(s.masks)
+        self._bounds = [None, None]
+        self._set_masks()
         self._fill_volumes()
         lines = [f"Estudi {s.study.id_pseudonim}: {len(s.volumes)} sèries"]
         lines += [f"  {u}: {v.series.sequence.value}, {v.series.n_talls} talls" for u, v in sorted(s.volumes.items())]
@@ -161,6 +252,8 @@ class ReviewPresenter(QObject):
 
     def _on_analyzed(self) -> None:
         s = self.session
+        self._bounds = [None, None]
+        self._set_masks()
         self._fill_volumes(select="fusio_T1")
         r = s.resultat or {}
         lines = [f"Resultat de l'anàlisi: {r.get('estat', '—')}" + (f" ({r['pas']}: {r['motiu']})" if r.get("pas") else ""),
@@ -179,11 +272,18 @@ class ReviewPresenter(QObject):
                  f"{len(files)} músculs · resultat {r.get('estat', '—')}") if files else ""
         self.review.fingerprint.set_rows(files, resum)
         self._set_busy(False)
+        if SegmentThighs(s).available():
+            self.review.tabs.setCurrentIndex(0)
+            self._focus_preview()
         self.statusChanged.emit(f"Anàlisi: {r.get('estat', 'acabada')}")
 
     def _on_error(self, codi: str, missatge: str) -> None:
         if not self.session.is_open:
             self.review.clear()
+        else:
+            self._set_masks()
+            self._fill_volumes(select="fusio_T1")
+            self.review.fingerprint.clear()
         self.review.qc_text.setPlainText(f"Error {codi}: {missatge}")
         self._set_busy(False)
         self.statusChanged.emit(f"Error: {codi}")

@@ -7,7 +7,10 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
+
+if TYPE_CHECKING:
+    from muscledecode.app.usecases.segment_thighs import ThighPreview
 
 
 _USUARI = re.compile(r"^[A-Za-z0-9._-]{1,32}$")
@@ -61,6 +64,7 @@ class Session:
     usuari: Optional[str] = None
 
     sintetic: bool = False
+    compartiments: Optional[ThighPreview] = None  # separat dels contorns experts
 
     @property
     def is_open(self) -> bool:
@@ -68,6 +72,7 @@ class Session:
 
     def reset_analysis(self) -> None:
         """Descarta tots els resultats d'una anàlisi anterior abans de començar (JO-8)."""
+        self.compartiments = None
         self.analisi.clear()
         self.fused.clear()
         self.derived.clear()
@@ -88,6 +93,7 @@ class Session:
             d.clear()
         for lst in (self.audit, self.incidencies_lectura, self.series_repetides, self.analisi):
             lst.clear()
+        self.compartiments = None
         self.study = None
         self.sintetic = False
         self.fingerprint = None

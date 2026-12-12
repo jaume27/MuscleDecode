@@ -28,9 +28,9 @@ from typing import Any, Mapping, Optional
 import numpy as np
 from scipy import ndimage
 from skimage.filters import threshold_otsu
-from skimage.morphology import convex_hull_image
 
 from ..preproc.bias import body_mask
+from ._hull import convex_hull_image
 
 DEFAULT_REFERENCE_PARAMS: dict[str, Any] = {
     "marge_cos_px": 3,         # PROPOSTA (el mateix marge que el QC per mesurar el fons)

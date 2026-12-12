@@ -20,3 +20,25 @@ python -m pytest
   `QT_QPA_PLATFORM=offscreen`.
 - Les proves fan servir **només fantomes sintètics**. Mai poseu dades clíniques reals al repositori.
 - GitHub Actions executa les proves a Linux i Windows a cada PR (`.github/workflows/tests.yml`).
+
+## Segmentar cuixes sense contorns experts
+
+Per provar el pla B amb una cuixa sintètica en memòria, executeu
+`python -m muscledecode.ui.main --demo-compartiments`. Obriu `sintetic_07`
+i premeu **Analitzar**. Si totes les estacions T1 estan identificades com a cuixa,
+es calcula la proposta automàticament després del control de qualitat.
+
+En un estudi DICOM sense contorns i amb l'estació desconeguda, obriu **Analitzar**
+i visualitzeu `fusio_T1` o `n4_T1`. Seleccioneu només la zona de cuixa.
+
+1. Desplaceu el visor a un extrem de la cuixa i premeu **Marcar inici**.
+2. Aneu a l'altre extrem i premeu **Marcar final**. S'inclouen els dos extrems en qualsevol ordre.
+3. Premeu **Segmentar cuixes**. Reviseu els contorns, el rang processat i els talls amb omissions.
+   Podeu ajustar els límits i repetir el càlcul. El càlcul fa servir N4 quan està disponible.
+
+El visor mostra les àrees estimades en mm² per tall dels compartiments anterior, medial i
+posterior de cada costat. Un guió indica que falta el contorn. Les caselles permeten amagar-lo.
+El resultat continua sent **parcial**. Aquestes propostes requereixen revisió i poden incloure
+greix intermuscular. Queden fora dels graus per múscul, de les troballes i de l'informe.
+Es conserven en memòria fins a la reanàlisi, el canvi o el tancament de l'estudi.
+Vegeu [mètode i limitacions del pla B](docs/r2_segmentacio.md).

@@ -74,6 +74,8 @@ class SliceViewer(QWidget):
         self.info.setText("Cap volum")
 
     def set_volume(self, data: np.ndarray, affine: np.ndarray, title: str = "") -> None:
+        # Els contorns del volum anterior poden tenir una altra graella.
+        self._masks, self._visible = {}, set()
         self._data, self._affine = np.asarray(data), np.asarray(affine, dtype=float)
         self._title = title
         nz = self._data.shape[0]

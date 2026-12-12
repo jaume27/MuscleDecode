@@ -13,10 +13,12 @@ from pathlib import Path
 from typing import Optional, Sequence
 
 
-def build_refs(root: Optional[Path], demo: bool) -> list:
+def build_refs(root: Optional[Path], demo: bool, compartiments: bool = False) -> list:
     from muscledecode.io import list_studies, synthetic_ref
 
     refs = [synthetic_ref(seed=s) for s in range(3)] if demo else []
+    if compartiments:
+        refs.append(synthetic_ref(seed=7, sense_contorns=True))
     if root is not None:
         refs += list_studies(root)
     return refs
@@ -26,10 +28,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(prog="muscledecode", description="MuscleDecode (prototip)")
     ap.add_argument("--root", type=Path, help="carpeta amb un estudi DICOM per subcarpeta (només lectura)")
     ap.add_argument("--demo", action="store_true", help="estudis sintètics en memòria (fantoma de R3)")
+    ap.add_argument("--demo-compartiments", action="store_true", help="cuixa sintètica sense contorns experts")
     ap.add_argument("--usuari", help="codi de qui revisa, per a l'auditoria (provisional, RV5)")
     args = ap.parse_args(argv)
-    if args.root is None and not args.demo:
-        ap.error("cal --demo o --root CARPETA")
+    if args.root is None and not (args.demo or args.demo_compartiments):
+        ap.error("cal --demo, --demo-compartiments o --root CARPETA")
     from muscledecode.app import Session, valida_usuari
 
     session = Session()
@@ -46,7 +49,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     pg.setConfigOptions(imageAxisOrder="row-major", antialias=True)
     app = QApplication.instance() or QApplication(sys.argv[:1])
-    win = AppWindow(build_refs(args.root, args.demo), session=session)
+    win = AppWindow(build_refs(args.root, args.demo, args.demo_compartiments), session=session)
     win.show()
     return app.exec()
 

@@ -169,3 +169,81 @@ def test_main_rejects_a_doctor_id_with_spaces():
     with pytest.raises(SystemExit):
         from muscledecode.ui.main import main
         main(["--demo", "--usuari", "Joan Tejero"])
+
+
+def test_compartiments_amb_interval_i_revisio(qapp, win):
+    from muscledecode.processing.segmentation import SegmentationError
+    from muscledecode.app import SegmentThighs
+    p, v, s = win.presenter, win.review, win.session
+    (ref,) = build_refs(None, False, compartiments=True)
+    p.open_study(ref)
+    _wait(qapp, p)
+    assert not v.thigh_panel.isVisible() and not s.anotacions
+    v.analyze_button.click()
+    _wait(qapp, p)
+    assert v.thigh_panel.isVisible() and v.muscles.count() == 6
+    assert "revisar" in v.thigh_info.text() and "mm²" in v.muscles.item(0).text()
+    assert v.viewer.overlay_array()[..., 3].any()
+    assert s.resultat["estat"] == "parcial" and s.fingerprint is None and not s.findings
+    assert s.compartiments.source == "n4_T1" and not s.masks and not s.regions
+    v.viewer.set_slice(8)
+    v.first_button.click()
+    v.viewer.set_slice(3)
+    v.last_button.click()
+    assert "4–9" in v.interval.text()
+    v.segment_button.click()
+    assert p.busy and not v.segment_button.isEnabled()
+    _wait(qapp, p)
+    result = s.compartiments
+    assert result.slices == tuple(range(3, 9))
+    assert s.audit[-1].accio == "compartiments"
+    assert all(m.revisio_requerida and m.font == "compartiments" for m in result.masks.values())
+    for rid, m in result.masks.items():
+        assert not m.data[:3].any() and not m.data[9:].any() and not m.data.flags.writeable
+        assert m.geometry is s.derived["n4_T1"].geometry
+        dx, dy, _ = m.geometry.spacing_mm
+        assert result.area_mm2[rid][4] == pytest.approx(m.data[4].sum() * dx * dy)
+    v.viewer.set_slice(0)
+    assert "Fora" in v.thigh_info.text() and "—" in v.muscles.item(0).text()
+    assert not v.viewer.overlay_array()[..., 3].any()
+    v.volume_combo.setCurrentText("serie_01")
+    assert not v.thigh_panel.isVisible() and v.viewer.overlay_array() is None
+    v.volume_combo.setCurrentText("n4_T1")
+    assert v.thigh_panel.isVisible() and v.viewer.overlay_array()[..., 3].any()
+    v.viewer.set_slice(0)
+    v.first_button.click()
+    v.last_button.click()
+    v.segment_button.click()
+    _wait(qapp, p)
+    assert "SENSE_COMPARTIMENTS" in v.thigh_info.text()
+    assert s.compartiments is None and v.muscles.count() == 0 and v.viewer.overlay_array() is None
+    assert v.segment_button.isEnabled()
+    with pytest.raises(SegmentationError, match="INTERVAL_INVALID"):
+        SegmentThighs(s).execute(-1, 0)
+    p.close_study()
+    assert not v.thigh_panel.isVisible() and s.compartiments is None
+
+
+def test_seleccio_manual_si_estacio_desconeguda(qapp, win):
+    from dataclasses import replace
+    p, v, s = win.presenter, win.review, win.session
+    p.open_study(synthetic_ref(seed=7, sense_contorns=True))
+    _wait(qapp, p)
+    for uid, vol in s.volumes.items():
+        s.volumes[uid] = replace(vol, series=replace(vol.series, estacio_estimada=None))
+    v.analyze_button.click()
+    _wait(qapp, p)
+    assert s.compartiments is None and v.thigh_panel.isVisible()
+    assert not v.segment_button.isEnabled()
+    v.viewer.set_slice(3)
+    v.first_button.click()
+    assert not v.segment_button.isEnabled()
+    v.viewer.set_slice(8)
+    v.last_button.click()
+    v.segment_button.click()
+    _wait(qapp, p)
+    assert len(s.compartiments.masks) == 6 and v.muscles.count() == 6
+    assert not s.masks and not s.fingerprint and v.viewer.overlay_array()[..., 3].any()
+    p.close_study()
+    assert not v.thigh_panel.isVisible() and s.compartiments is None
+    assert v.viewer.overlay_array() is None and v.muscles.count() == 0
