@@ -46,9 +46,41 @@ Intensitats relatives: fons 0 · múscul 0,30 · greix 1,0 · cortical 0,05 (× 
 - `Geometry.spacing_mm` = (dx, dy, dz), l'ordre de l'afí. ⚠ El contracte no ho fixa: pendent d'acordar amb Jordi (R4).
 - La lateralitat es treu de l'afí (hi ha un test que ho comprova).
 
+## Paràmetres de `make_phantom`
+
+| Paràmetre | Per defecte | Què fa |
+|---|---|---|
+| `seed` | 0 | Llavor: mateixa llavor i paràmetres → mateix fantoma |
+| `shape` | (8, 128, 224) | (nz, ny, nx). Les dues cuixes necessiten ~200 × 84 mm |
+| `spacing_mm` | (8.4, 1.0, 1.0) | (dz, dy, dx); píxel quadrat obligatori |
+| `muscles` | `default_thigh_muscles()` | Llista de `PhantomMuscle` |
+| `biaix` | None | `{"amplitud": ≥0, "tipus": "lineal" \| "radial"}` |
+| `sigma_soroll` | 0.02 | Relativa a la intensitat del greix (1,0) |
+| `rician` | True | False → soroll gaussià additiu |
+| `volum_parcial` | True | Supermostreig en pla i mitjana per blocs |
+| `supermostreig` | 4 | Factor de supermostreig |
+| `escala` | 1000 | Factor final d'intensitat |
+| `intensitat_intermuscular` | 1,0 (greix) | Posar `I_MUSCUL` elimina el volum parcial amb greix a la vora |
+| `permetre_truncament` | False | True → les cuixes es poden tallar pel FOV (per provar el QC) |
+
+Les entrades invàlides donen `ValueError` amb un missatge clar (no s'ignoren en silenci).
+
 ## Veritat retornada
 
-`fraccio_area_greix`, `fraccio_per_tall`, `patro`, `mapa_greix` (fracció de greix per vòxel amb volum parcial), `referencies` (fons i greix subcutani **sense** volum parcial; greix intermuscular, fèmur, cos), `biaix`, `sigma_soroll`, `intensitats`, `parametres`.
+| Clau | Contingut |
+|---|---|
+| `fraccio_area_greix` | Fracció d'àrea de greix exacta (alta resolució) per múscul |
+| `fraccio_mascara` | La mateixa fracció vista des de la màscara de baixa resolució |
+| `fraccio_per_tall` | Fracció per tall (canvia si hi ha `pendent_z`) |
+| `mapa_greix` | Fracció de greix per vòxel, volum parcial inclòs, 0 fora del múscul |
+| `senyal_ideal` | Imatge sense biaix ni soroll |
+| `biaix` | Camp multiplicatiu aplicat |
+| `referencies` | `fons` i `greix_subcutani` (estrictes, sense volum parcial), `greix_intermuscular`, `femur`, `cos` |
+| `truncat` | Si cada múscul toca la vora del FOV |
+| `patro`, `pendent_z`, `centre_ras_mm`, `etiquetes` | Configuració de cada múscul |
+| `sigma_soroll`, `intensitats`, `parametres`, `versio` | Paràmetres efectius |
+
+Tots els arrays retornats (imatge, màscares i veritat) són de **només lectura**.
 
 ## Limitacions
 
@@ -63,7 +95,17 @@ Mentre `r4/model-types` no sigui a `main`, s'importa `_model_stub.py` (còpia de
 ## Proves
 
 ```bash
-python -m pytest tests/unit/synthetic -q
+python -m pytest tests/unit/synthetic -q        # ~210 tests, ~15 s
 ```
+
+| Fitxer | Què comprova |
+|---|---|
+| `test_phantom.py` | Format, tipus, metadades, determinisme, immutabilitat |
+| `test_geometry.py` | Afí, orientació radiològica, lateralitat, posició física, mides de píxel, mides parells/senars |
+| `test_truth.py` | Fraccions exactes per a cada patró i fracció, per tall, gradients, retall a 0–1, asimetries |
+| `test_patterns.py` | Perifèric/central (bandes EDT), periodicitat de l'estriat, focal = un sol focus, homogeni dispers |
+| `test_signal.py` | Barreja múscul–greix, volum parcial, biaix lineal/radial, estadística Rician i gaussiana, escala |
+| `test_validation.py` | Tots els errors d'entrada, FOV petit, truncament |
+| `test_safety_and_properties.py` | No escriu al disc ni obre xarxa (audit hook en un procés net); 15 configuracions aleatòries |
 
 Dependències: `numpy`, `scipy`, `pytest`.
