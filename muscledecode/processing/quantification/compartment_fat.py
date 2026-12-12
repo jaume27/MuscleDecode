@@ -105,6 +105,7 @@ def greix_t1_compartiments(
     segmentacio: SegmentationResult,
     *,
     exclusions_qc: Mapping[str, np.ndarray],
+    interval: tuple[int, int] | None = None,
     exclusions_per_regio: Mapping[str, Mapping[int, str]] | None = None,
     min_voxels: int = MIN_VOXELS_DEFECTE,
     ancorar_greix: bool = True,
@@ -114,11 +115,15 @@ def greix_t1_compartiments(
 
     Les exclusions globals del QC afecten tant les referències com l'ajust. Les
     exclusions locals són motius per regió i tall. Sense interval explícit a C1,
-    es considera el volum sencer. Les màscares i el T1 originals no es modifiquen.
+    es considera el volum sencer. Un interval explícit limita també l'ajust conjunt.
+    Les màscares i el T1 originals no es modifiquen.
     """
     _valida_graella(t1, getattr(segmentacio, "geometry", None))
     forma = t1.data.shape
-    talls = _talls(getattr(segmentacio, "interval", None), forma[0])
+    disponibles = _talls(getattr(segmentacio, "interval", None), forma[0])
+    talls = disponibles if interval is None else _talls(interval, forma[0])
+    if talls.start < disponibles.start or talls.stop > disponibles.stop:
+        raise ValueError("interval fora de la segmentació")
     omissions = getattr(segmentacio, "omissions", {})
     locals_qc = exclusions_per_regio if exclusions_per_regio is not None else {}
     if not isinstance(exclusions_qc, Mapping) or not isinstance(locals_qc, Mapping):

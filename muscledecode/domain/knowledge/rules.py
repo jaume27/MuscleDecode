@@ -39,6 +39,8 @@ from typing import Any, Callable, Literal, Mapping, Optional, Union
 
 import yaml
 
+from muscledecode.model.compartments import is_compartment_sector
+
 __all__ = [
     "RuleError", "Condition", "SignRule", "ConditionOutcome", "load_rules", "load_default_rules",
     "parse_rules", "evaluate_condition", "OPERATORS", "DEFAULT_RULES_RESOURCE",
@@ -148,6 +150,9 @@ def _parse_condition(raw: Any, where: str) -> Condition:
     mus, met, op = raw["muscul"], raw["metrica"], raw["op"]
     if not isinstance(mus, str) or not _MUSCLE.match(mus):
         raise RuleError(f"{where}: muscul={mus!r} ha de ser 'estacio.muscul' o 'estacio.muscul.D|E'")
+    if is_compartment_sector(mus) or is_compartment_sector(raw.get("comparar_amb")):
+        # JR-10 (convenció 2 del pla): els sectors de compartiment no entren a les regles musculars.
+        raise RuleError(f"{where}: els sectors de compartiment ({mus!r}) no poden ser a una regla muscular")
     if not isinstance(met, str) or not _METRIC.match(met):
         raise RuleError(f"{where}: metrica={met!r} ha de ser '<bloc>.<clau>' d'una regió")
     if op not in OPERATORS:
@@ -244,7 +249,9 @@ def load_default_rules() -> list[SignRule]:
 
 
 def _region_index(fp: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
-    return {r["id_regio"]: r for r in fp.get("regions", []) if isinstance(r, Mapping) and "id_regio" in r}
+    """``id_regio`` → regió. Els sectors de compartiment s'ignoren sempre (JR-10): mai són músculs."""
+    return {r["id_regio"]: r for r in fp.get("regions", [])
+            if isinstance(r, Mapping) and "id_regio" in r and not is_compartment_sector(r["id_regio"])}
 
 
 def _lookup(regions: Mapping[str, Mapping[str, Any]], id_regio: str, metrica: str) -> tuple[Optional[Any], Optional[ConditionOutcome]]:
