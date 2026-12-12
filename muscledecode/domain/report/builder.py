@@ -8,6 +8,11 @@
 - les troballes revisades han de ser **exactament** les que el fingerprint actual proposa
   (``findings_from_fingerprint``): una que falta no s'ha revisat i una que sobra és d'un fingerprint
   anterior. Totes dues donen ``ReportNotReadyError``; mai s'ometen en silenci;
+- **JR-12**: una troballa revisada amb el mateix ``id`` però una frase o una evidència diferents de
+  les que el fingerprint actual proposa és d'un càlcul anterior: ``ReportNotReadyError``;
+- **JR-12**: si es donen ``records`` (``DecisionRecord`` de la màquina d'estats), cada troballa
+  decidida n'ha de tenir un amb el mateix estat i la mateixa versió calculada
+  (``finding_version``) que ara; si no, la decisió és desfasada i ``ReportNotReadyError``;
 - l'informe resultant ha de complir el contracte (``check_report``).
 
 Ordre del contracte [PS 4.3]: primer ``capacitats`` i ``qc`` (tècnica i limitacions), després les
@@ -24,6 +29,7 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any, Iterable, Mapping, Optional
 
+from muscledecode.domain.review.versioning import DecisionRecord
 from muscledecode.model.types import Finding
 from muscledecode.model.validate import validate_fingerprint
 
@@ -31,6 +37,7 @@ from . import phrasing as ph
 from .contract import CAMP_PLANTILLA, MOTOR2_CAMP, SECTIONS, Report, ReportContractError, ReportSentence, check_report, resolve_camp
 from .findings import atypical_id, evidence_of, findings_from_fingerprint
 from .templates_io import template_exists
+from .versioning import finding_version
 
 __all__ = ["build_report", "ReportNotReadyError", "CAPABILITY_NAMES"]
 
@@ -120,8 +127,48 @@ def _region_sentence(fp, f: Finding, regions) -> tuple[ReportSentence, list[Repo
     return _S(text, camp, tipus, rid, ev, f.id), deps
 
 
-def build_report(fp: dict, findings: Iterable[Finding], template: str = "informe.j2") -> Report:
-    """Construeix l'informe. Llança excepció (i no hi ha informe) si alguna regla falla."""
+_DECIDED = ("acceptada", "rebutjada", "no_avaluable")
+
+
+def _check_current(fp: Mapping[str, Any], findings: list[Finding], current: Mapping[str, Finding],
+                   records: Optional[Mapping[str, DecisionRecord]], extra: Optional[Mapping[str, Any]]) -> None:
+    """JR-12: cap decisió presa sobre un contingut diferent de l'actual (``ReportNotReadyError``)."""
+    stale = sorted(f.id for f in findings if f.id in current
+                   and (f.afirmacio != current[f.id].afirmacio or list(f.evidencia) != list(current[f.id].evidencia)))
+    if stale:
+        raise ReportNotReadyError(f"el contingut ha canviat: troballes amb el mateix identificador però un resultat diferent de l'actual "
+                                  f"(cal tornar-les a revisar): {stale}")
+    if records is None:
+        return
+    bad = []
+    for f in findings:
+        if f.estat not in _DECIDED:
+            continue
+        r = records.get(f.id)
+        if not isinstance(r, DecisionRecord) or r.estat != f.estat or r.versio != finding_version(fp, f, extra):
+            bad.append(f.id)
+    if bad:
+        raise ReportNotReadyError(f"decisions desfasades o sense versió registrada (cal tornar-les a revisar): {sorted(bad)}")
+
+
+def build_report(fp: dict, findings: Iterable[Finding], template: str = "informe.j2", *,
+                 records: Optional[Mapping[str, DecisionRecord]] = None,
+                 extra: Optional[Mapping[str, Any]] = None) -> Report:
+    """Construeix l'informe. Llança excepció (i no hi ha informe) si alguna regla falla.
+
+    Args:
+        fp: fingerprint; es valida.
+        findings: troballes revisades (totes les que proposa ``fp`` i, si n'hi ha, les del Motor 2).
+        template: plantilla del paquet.
+        records: registres de decisió (``ReviewStateMachine.records``). Si es donen, es comprova
+            que cap decisió sigui desfasada (JR-12). ``None`` manté el comportament de JR-4.
+        extra: el mateix ``extra`` que s'ha fet servir a ``version_fn`` (p. ex. versió de contorns).
+
+    Raises:
+        ReportNotReadyError: pendents, correccions sense recalcular, troballes que falten o sobren,
+            o decisions d'un resultat anterior.
+        ReportContractError, FingerprintValidationError: contracte o fingerprint invàlids.
+    """
     validate_fingerprint(fp)
     if not template_exists(template):
         raise ValueError(f"plantilla desconeguda: {template!r}")
@@ -137,13 +184,15 @@ def build_report(fp: dict, findings: Iterable[Finding], template: str = "informe
     corr = sorted(f.id for f in findings if f.estat == "corregida")
     if corr:
         raise ReportNotReadyError(f"hi ha {len(corr)} correccions sense recalcular (D14): {corr}")
-    expected = {f.id for f in findings_from_fingerprint(fp)}
+    current = {f.id: f for f in findings_from_fingerprint(fp)}
+    expected = set(current)
     given = {f.id for f in findings if not MOTOR2_CAMP.match(f.camps_suport[0])}
     if expected - given:
         raise ReportNotReadyError(f"troballes del fingerprint sense revisar: {sorted(expected - given)}")
     if given - expected:
         raise ReportNotReadyError(f"troballes que el fingerprint actual ja no proposa (cal tornar-les a generar): "
                                   f"{sorted(given - expected)}")
+    _check_current(fp, findings, current, records, extra)
     # Camí actual de cada troballa atípica (la posició a la llista pot haver canviat).
     atypical_camp = {atypical_id(t): f"troballes_atipiques[{i}]" for i, t in enumerate(fp.get("troballes_atipiques") or [])}
 

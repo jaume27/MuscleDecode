@@ -28,7 +28,7 @@ from typing import Mapping, Optional, Sequence
 from muscledecode.app.events import EventBus, ReportReady
 from muscledecode.app.session import AuditEntry, Session, valida_usuari
 from muscledecode.app.usecases.apply_decision import pending_findings
-from muscledecode.domain.report import Report, ReportNotReadyError, build_report, findings_from_fingerprint, render_report
+from muscledecode.domain.report import Report, ReportNotReadyError, build_report, render_report
 from muscledecode.domain.report.render import FORMATS
 
 __all__ = ["BuildReport", "BuiltReport", "ReportBlockedError", "AUDIT_ACTION", "DEFAULT_FORMATS"]
@@ -102,13 +102,7 @@ class BuildReport:
         pend = pending_findings(s)
         if pend:
             raise ReportBlockedError([f.id for f in pend])
-        report = build_report(s.fingerprint, list(s.findings.values()), self.template)
-        # Una GMM conjunta pot canviar també el text de troballes que conserven l'identificador.
-        for actual in findings_from_fingerprint(s.fingerprint):
-            revisada = s.findings.get(actual.id)
-            if revisada is None or revisada.afirmacio != actual.afirmacio:
-                raise ReportNotReadyError(f"{actual.id}: el resultat ha canviat, cal tornar-lo a revisar")
-        return report
+        return build_report(s.fingerprint, list(s.findings.values()), self.template, records=s.decisions)
 
     def can_close_report(self) -> bool:
         """Comprova la mateixa revisió que execute sense renderitzar ni generar cap esdeveniment."""
