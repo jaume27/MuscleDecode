@@ -11,10 +11,11 @@ comprova que l'arbre del repositori no canvia. El test de no escriptura de tota 
 from __future__ import annotations
 
 import os
-import subprocess
 import sys
 import textwrap
 from pathlib import Path
+
+from tools.subproces_net import executa_python_net  # sys.path i entorn de Windows (guia C17)
 
 ROOT = Path(__file__).resolve().parents[3]
 UNIT = ROOT / "tests" / "unit"
@@ -96,7 +97,7 @@ def _tree() -> set[str]:
 
 def test_tot_r4_no_escriu_al_disc():
     abans = _tree()
-    r = subprocess.run([sys.executable, "-B", "-I", "-c", CODE], cwd=ROOT, capture_output=True, text=True, timeout=300)
+    r = executa_python_net(CODE, cwd=ROOT, timeout=300)
     assert r.returncode == 0, r.stderr
     assert "EVENTS []" in r.stdout, r.stdout
     assert _tree() == abans
@@ -113,6 +114,6 @@ def test_el_hook_detecta_una_escriptura():
             pass
         print('EVENTS', events)
     """)
-    r = subprocess.run([sys.executable, "-B", "-I", "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=60)
+    r = executa_python_net(code, cwd=ROOT, timeout=60)
     assert r.returncode == 0, r.stderr
     assert "directori_que_no_existeix_r4" in r.stdout

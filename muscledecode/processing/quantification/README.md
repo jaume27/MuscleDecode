@@ -89,7 +89,7 @@ Opcions de la GMM (decisió de l'equip: implementar-les totes i comparar):
 | Què | On | Quan es treu |
 |---|---|---|
 | Tipus `Mesura`, `Estat`… | `_types.py` → `tools/synthetic/tipus.py` (agafa `muscledecode.model.types` si existeix i falla si hi falta algun nom; si no, `_model_stub.py`) | Quan el Jordi fusioni `r4/model-types` |
-| Codis `MASCARA_NO_IDENTIFICABLE`, `MASCARA_INSUFICIENT`, `VALORS_NO_FINITS`, `DISTRIBUCIO_UNIMODAL` | `_codis.py` | Quan tinguem l'esquema JSON de [PS] (12 codis) |
+| Codis `MASCARA_NO_IDENTIFICABLE`, `MASCARA_INSUFICIENT`, `VALORS_NO_FINITS`, `DISTRIBUCIO_UNIMODAL` | `muscledecode/model/types.py` (`MotiuNoAvaluable`, `MOTIUS_PROVISIONALS`) i l'esquema JSON (decisió D8) | Quan tinguem l'esquema JSON de [PS] (12 codis): substituir-los pels oficials |
 | Definició de focus: components connexos 2D per tall, connectivitat 8, `n_focus` = total, `focus_max_mm2` = el més gran, mida mínima obligatòria | `fat_t1.py` | Quan el Pol confirmi la definició de [PS] |
 | Ĩ dels tests a partir de la veritat del fantoma | `tools/synthetic/relativa.py` | Quan el Pol tingui la normalització (5.6) |
 

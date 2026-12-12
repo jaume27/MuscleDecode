@@ -18,7 +18,7 @@
    - tot ``criteri_ref`` és a ``referencies[]`` (cap cita inventada);
    - ``capacitats.pdff = false`` prohibeix una ``pdff`` avaluable del Motor 1 [PROPOSTA].
 
-Dependència: ``jsonschema`` (≥ 4.18). És l'única excepció a la regla «``model`` només depèn de la
+Dependència: ``jsonschema`` (≥ 4.18 recomanat; amb 4.0–4.17 funciona amb ``_resolver_antic``). És l'única excepció a la regla «``model`` només depèn de la
 biblioteca estàndard i ``numpy``» (secció 7.1), i només en aquest mòdul: ``import
 muscledecode.model.types`` no necessita ``jsonschema``.
 
@@ -31,6 +31,7 @@ import json
 import math
 from functools import lru_cache
 from importlib import resources
+from importlib.util import find_spec
 from typing import Any, Iterator, Mapping
 
 from jsonschema import Draft202012Validator
@@ -99,7 +100,27 @@ def load_schema() -> dict[str, Any]:
 def _validator() -> Draft202012Validator:
     schema = load_schema()
     Draft202012Validator.check_schema(schema)
+    # jsonschema ≥ 4.18 porta la llibreria ``referencing`` i resol sol els ``$ref`` locals
+    # (``#/$defs/...``). Les versions anteriors fan servir ``RefResolver``: vegeu _resolver_antic.
+    if find_spec("referencing") is None:
+        return Draft202012Validator(schema, resolver=_resolver_antic(schema))
     return Draft202012Validator(schema)
+
+
+def _resolver_antic(schema: dict[str, Any]) -> Any:
+    """Compatibilitat amb jsonschema < 4.18 (fix Windows, guia C19).
+
+    Amb un ``$id`` ``urn:...`` el ``RefResolver`` antic no sap unir ``#/$defs/x`` a l'``$id``
+    (``urljoin`` no tracta ``urn:``), busca l'URL buida ``''`` i intenta descarregar-la:
+    ``RefResolutionError: unknown url type: ''``. Posem l'esquema al magatzem amb les dues
+    claus: tota referència es resol en memòria i **mai** es fa cap accés a la xarxa.
+    """
+    from jsonschema import RefResolver  # només existeix (sense avís) a les versions antigues
+
+    store = {"": schema}
+    if isinstance(schema.get("$id"), str):
+        store[schema["$id"]] = schema
+    return RefResolver(base_uri=schema.get("$id", ""), referrer=schema, store=store)
 
 
 def schema_version() -> str:
