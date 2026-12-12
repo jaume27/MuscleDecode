@@ -1,6 +1,6 @@
 """Màscara de cos per a N4 i per al QC (secció 5.4: «Otsu + omplert de forats»).
 
-La correcció N4 (`n4_correct`) no forma part d'aquesta branca: vegeu `docs/r2_fusio_estacions_qc.md`.
+La correcció N4 és a `n4.py` (`n4_correct`, `n4_bias_field`).
 """
 
 from __future__ import annotations

@@ -18,9 +18,10 @@ def test_r2_pipeline_neither_writes_nor_uses_network():
     codi = textwrap.dedent(
         """
         import sys
+        import numpy as np
         sys.path.insert(0, "tests/unit/processing")
         from r2_helpers import Block, make_stations
-        from muscledecode.processing.preproc import fuse_stations, mask_to_geometry, resample_nearest
+        from muscledecode.processing.preproc import body_mask, fuse_stations, mask_to_geometry, n4_bias_field, resample_nearest
         from muscledecode.processing.qc import run_qc
         from muscledecode.processing.segmentation import ExpertImportSegmenter
         st, (img, masks, truth) = make_stations([Block(0, 6), Block(4, 6, gain=1.2)], sigma=0.02)
@@ -35,6 +36,7 @@ def test_r2_pipeline_neither_writes_nor_uses_network():
 
         sys.addaudithook(hook)  # després dels imports (pycache) i del fantoma
         fv = fuse_stations(st, weighted=True)
+        n4_bias_field(fv.volume, body_mask(fv.volume) & np.isfinite(fv.volume.data))
         g, shape = fv.volume.geometry, fv.volume.data.shape
         ms = {k: mask_to_geometry(m, g, shape) for k, m in masks.items()}
         fem = resample_nearest(truth["referencies"]["femur"], img.geometry, g, shape, fill=False)
