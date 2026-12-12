@@ -13,6 +13,7 @@ from scipy import ndimage
 
 from ..preproc._geometry import GeometryError, frame_of, seq_name
 from ..preproc.bias import body_mask
+from ..preproc.n4 import SEQUENCIES_SENSE_N4, bias_range
 from ..preproc.registration import resample_nearest
 from ..preproc.stations import FusedVolume
 from . import checks
@@ -32,7 +33,17 @@ DEFAULT_QC_PARAMS: dict[str, Any] = {
     "ff_erosio_greix_subcutani_vox": 1,  # PROPOSTA, per analogia amb l'erosió d'1 vòxel de la PDFF (5.8)
 }
 
-_WEIGHTED_FOR_VOLUME = frozenset({"T1", "DIXON_W", "DIXON_F", "DIXON_IP", "DIXON_OP", "DIXON_FF"})
+# Paràmetres nous de PO-7. No són a `DEFAULT_QC_PARAMS` perquè `config/default.yaml` (fitxer del Joan)
+# n'ha de tenir exactament les claus: s'hi afegiran en una PR al Joan. `run_qc` els accepta a `params`.
+DEFAULT_QC_PARAMS_EXTRA: dict[str, Any] = {
+    "biaix_n4_max": 0.30,  # [PS 5.4] «un biaix > 30 % en una estació és un indicador de qualitat»
+    "buits_percentil_fons": 99.0,  # PROPOSTA: «senyal nul» = no supera el p99 del fons del volum
+    "buits_area_min_mm2": 100.0,  # PROPOSTA: per sobre dels buits de flux vascular i dels tendons
+}
+
+# Volum i atròfia: «T1 o Dixon (fase oposada / aigua)» (taula de biomarcadors del document mestre, secció 3).
+# Un mapa FF no és una imatge ponderada (C13): no habilita el volum.
+_VOLUME_SEQUENCES = frozenset({"T1", "DIXON_OP", "DIXON_W"})
 _TOPOGRAPHY_SEQUENCES = frozenset({"T1", "DIXON_FF"})
 _EDEMA_SEQUENCES = frozenset({"STIR", "T2_MAP"})
 _INPLANE = np.zeros((3, 3, 3), dtype=bool)
@@ -40,9 +51,8 @@ _INPLANE[1] = ndimage.generate_binary_structure(2, 1)
 
 # Comprovacions de [PS 2.5] que aquesta versió no fa (sempre es declaren a `no_avaluat`).
 _NOT_IMPLEMENTED = (
-    {"comprovacio": "buits_material", "motiu": "llindar de «senyal nul» i mida mínima no definits a cap font"},
-    {"comprovacio": "biaix_n4", "motiu": "depèn de n4_correct (branca següent) i de la definició del 30 %"},
-    {"comprovacio": "regio_per_bloc", "motiu": "detecció de la regió anatòmica de cada bloc pendent"},
+    {"comprovacio": "regio_per_bloc",
+     "motiu": "limitació declarada (D6): cap font en defineix el mètode; cal landmarks de la segmentació gruixuda (PO-5, Q4)"},
 )
 
 
@@ -57,6 +67,8 @@ class QCReport:
     metriques: dict[str, dict] = field(default_factory=dict)  # series_uid → {snr, sigma_soroll, ratio_fons…}
     no_avaluat: list[dict] = field(default_factory=list)  # {"comprovacio", "abast"?, "motiu"}
     parametres: dict[str, Any] = field(default_factory=dict)  # paràmetres efectius (traçabilitat)
+    # nom → màscara bool a la graella de `fused` de vòxels a excloure de les mesures (p. ex. buits_material)
+    mascares_exclusio: dict[str, np.ndarray] = field(default_factory=dict)
 
 
 def run_qc(
@@ -68,6 +80,7 @@ def run_qc(
     referencies: Optional[Mapping[str, np.ndarray]] = None,
     fused_ff: Optional[FusedVolume] = None,
     phase_axis: Optional[Mapping[str, Literal["y", "x"]]] = None,
+    camps_biaix: Optional[Mapping[str, np.ndarray]] = None,
     params: Optional[Mapping[str, Any]] = None,
 ) -> QCReport:
     """Control de qualitat de l'estudi.
@@ -84,9 +97,11 @@ def run_qc(
         fused_ff: mapa FF fusionat (``weighted=False``), si n'hi ha.
         phase_axis: direcció de codificació de fase per ``series_uid`` (``"y"`` o ``"x"``), si `io`
             la coneix; si no, el ghosting es mesura en la direcció pitjor.
-        params: substitueix valors de `DEFAULT_QC_PARAMS`.
+        camps_biaix: camp de biaix N4 per ``series_uid`` (`preproc.n4_bias_field`), a la graella de
+            cada estació. Sense camps, ``biaix_n4`` queda a ``no_avaluat``.
+        params: substitueix valors de `DEFAULT_QC_PARAMS` i `DEFAULT_QC_PARAMS_EXTRA`.
     """
-    p = {**DEFAULT_QC_PARAMS, **(params or {})}
+    p = {**DEFAULT_QC_PARAMS, **DEFAULT_QC_PARAMS_EXTRA, **(params or {})}
     phase_axis = phase_axis or {}
     by_uid = {str(getattr(s, "series_uid", "")): s for s in series}
     seqs_present = {seq_name(getattr(s, "sequence", None)) for s in series}
@@ -202,6 +217,13 @@ def run_qc(
                     )
                 )
 
+    # --- Biaix N4 per estació [PS 5.4] -------------------------------------------------------------
+    _check_bias(vols, camps_biaix, p, incid, no_eval, metrics)
+
+    # --- Buits de material (fixacions ortopèdiques) [PS 2.5] -------------------------------------
+    exclusions: dict[str, np.ndarray] = {}
+    _check_material_voids(fused, refs, p, incid, no_eval, metrics, exclusions)
+
     # --- Mapes FF ---------------------------------------------------------------------------------
     ff_ok = "DIXON_FF" in seqs_present
     lo, hi = p["ff_rang"]
@@ -258,7 +280,7 @@ def run_qc(
         "pdff": ff_ok,
         "edema": bool(seqs_present & _EDEMA_SEQUENCES),
         "grau_atrofia": False,  # sense volum esperat pediàtric → SENSE_NORMA_REFERENCIA (secció 5.10)
-        "volum": bool(seqs_present & _WEIGHTED_FOR_VOLUME),
+        "volum": bool(seqs_present & _VOLUME_SEQUENCES),
         "topografia": any(_topography_ok(fv, by_uid, p) for fv in (fused, fused_ff) if fv is not None),
         "dti": "DTI" in seqs_present,
     }
@@ -273,7 +295,94 @@ def run_qc(
         metriques=metrics,
         no_avaluat=no_eval,
         parametres=p,
+        mascares_exclusio=exclusions,
     )
+
+
+def _check_bias(vols: Mapping[str, Any], camps: Optional[Mapping[str, np.ndarray]], p: Mapping[str, Any],
+                incid: list, no_eval: list, metrics: dict) -> None:
+    """Amplitud del camp N4 per estació: ``p99/p1 − 1`` dins el cos (mètrica PROPOSTA; llindar [PS])."""
+    estacions = [uid for uid, v in vols.items()
+                 if seq_name(getattr(v.series, "sequence", None)) not in SEQUENCIES_SENSE_N4]
+    if camps is None:
+        if estacions:
+            no_eval.append({"comprovacio": "biaix_n4", "motiu": "cal el camp de n4_bias_field per estació"})
+        return
+    for uid in estacions:
+        camp = camps.get(uid)
+        if camp is None:
+            no_eval.append({"comprovacio": "biaix_n4", "abast": uid, "motiu": "sense camp de biaix per a l'estació"})
+            continue
+        data = np.asarray(vols[uid].data)
+        if np.shape(camp) != data.shape:
+            raise ValueError(f"camps_biaix['{uid}'] ha de tenir la forma de l'estació {data.shape}")
+        amp = bias_range(np.asarray(camp), body_mask(data))
+        metrics.setdefault(uid, {})["biaix_n4_amplitud"] = amp
+        if amp is None:
+            no_eval.append({"comprovacio": "biaix_n4", "abast": uid, "motiu": "cos buit"})
+        elif amp > float(p["biaix_n4_max"]):
+            incid.append(_inc("biaix_n4", uid, "indicador de qualitat: biaix de recepció > 30 % a l'estació",
+                              amplitud=amp, maxim=float(p["biaix_n4_max"])))
+
+
+def _check_material_voids(fused: Optional[FusedVolume], refs: Mapping[str, Any], p: Mapping[str, Any],
+                          incid: list, no_eval: list, metrics: dict, exclusions: dict) -> None:
+    """Clúster de senyal nul dins del cos → exclusió del vòxel i nota a la regió [PS 2.5].
+
+    «Senyal nul» = no supera el percentil ``buits_percentil_fons`` del fons (PROPOSTA). L'os cortical
+    també és fosc en T1: cal ``femur``/``tibia`` per excloure'l, i sense aquestes referències la
+    comprovació no es fa (millor no avaluada que plena de falsos positius). Clústers 2D per tall amb
+    àrea ≥ ``buits_area_min_mm2`` (PROPOSTA, per sobre dels buits de flux vascular i dels tendons).
+    """
+    if fused is None or seq_name(getattr(fused.volume.series, "sequence", None)) in SEQUENCIES_SENSE_N4:
+        no_eval.append({"comprovacio": "buits_material", "motiu": "cal un volum fusionat ponderat (T1)"})
+        return
+    bones = [b for b in ("femur", "tibia") if refs.get(b) is not None]
+    if not bones:
+        no_eval.append({"comprovacio": "buits_material",
+                        "motiu": "cal referencies['femur'] o ['tibia'] per no confondre l'os cortical amb un buit"})
+        return
+    d = np.asarray(fused.volume.data, dtype=np.float64)
+    finite = np.isfinite(d)
+    os_ = np.zeros(d.shape, dtype=bool)
+    for b in bones:
+        if np.shape(refs[b]) != d.shape:
+            raise ValueError(f"referencies['{b}'] ha de tenir la geometria del volum fusionat {d.shape}")
+        os_ |= np.asarray(refs[b], dtype=bool)
+    os_ = ndimage.binary_dilation(os_, structure=_INPLANE)  # vora de volum parcial de la cortical
+    cos = body_mask(d)
+    fons = refs.get("fons")
+    if fons is None or np.shape(fons) != d.shape:
+        fons = ~ndimage.binary_dilation(cos, structure=_INPLANE, iterations=int(p["marge_cos_px"]))
+    vf = d[np.asarray(fons, dtype=bool) & finite]
+    if vf.size < 20:
+        no_eval.append({"comprovacio": "buits_material", "motiu": "sense fons mesurable"})
+        return
+    llindar = float(np.percentile(vf, float(p["buits_percentil_fons"])))
+    with np.errstate(invalid="ignore"):
+        cand = cos & finite & ~os_ & (d <= llindar)
+    sx, sy, _ = (float(v) for v in fused.volume.geometry.spacing_mm)
+    area_vox = sx * sy
+    min_vox = float(p["buits_area_min_mm2"]) / area_vox
+    excl = np.zeros(d.shape, dtype=bool)
+    aff = np.asarray(fused.volume.geometry.affine_ras, dtype=np.float64)
+    for k in range(d.shape[0]):
+        lab, n = ndimage.label(cand[k], structure=np.ones((3, 3), bool))
+        if n == 0:
+            continue
+        mides = np.bincount(lab.ravel())[1:]
+        for c in np.flatnonzero(mides >= min_vox) + 1:
+            reg = lab == c
+            excl[k] |= reg
+            j, i = np.argwhere(reg).mean(axis=0)
+            centre = (aff @ np.array([i, j, k, 1.0]))[:3]
+            incid.append(_inc("buits_material", "fused", "exclusió dels vòxels i nota a la regió",
+                              tall=int(k), area_mm2=float(reg.sum() * area_vox),
+                              centre_ras_mm=tuple(round(float(v), 1) for v in centre)))
+    metrics["buits_material"] = {"llindar_senyal_nul": llindar, "n_voxels_exclosos": int(excl.sum())}
+    if excl.any():
+        excl.flags.writeable = False
+        exclusions["buits_material"] = excl
 
 
 def _topography_ok(fv: FusedVolume, by_uid: Mapping[str, Any], p: Mapping[str, Any]) -> bool:
