@@ -1,0 +1,6 @@
+<!doctype html>
+<html lang="ca"><head><meta charset="utf-8"><title>Informe de compartiments</title></head>
+<body><h1>Informe de compartiments</h1>
+{% for heading, lines in sections %}<section><h2>{{ heading }}</h2>
+{% for line in lines %}<p>{{ line }}</p>{% endfor %}</section>{% endfor %}
+</body></html>
