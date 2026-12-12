@@ -1,0 +1,243 @@
+"""`run_qc`: munta el `QCReport` (puntuacions, incidències i capacitats) [PS 2.5], secció 9.2.
+
+`capacitats` és el que el fingerprint llegeix primer: decideix què es pot afirmar.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Literal, Mapping, Optional, Sequence
+
+import numpy as np
+
+from ..preproc._geometry import GeometryError, frame_of, seq_name
+from ..preproc.bias import body_mask
+from ..preproc.stations import FusedVolume
+from . import checks
+
+DEFAULT_QC_PARAMS: dict[str, Any] = {
+    "gruix_max_topografia_mm": 6.0,  # [PS 1.3, 2.5]
+    "ff_rang": (0.0, 100.0),  # [PS 2.5]
+    "ff_fraccio_fora_rang_max": 0.0,  # [PS 2.5] aplicat literalment: cap vòxel fora de [0, 100]
+    "ff_mediana_greix_subcutani": (80.0, 100.0),  # [PS 2.5]
+    "ff_llindar_intercanvi": 70.0,  # [PS 2.5]
+    "ff_min_voxels_cluster_intercanvi": 20,  # PROPOSTA (no definit a [PS])
+    "ghost_ratio_saturacio": 2.0,  # PROPOSTA (mapatge ràtio → 0–1 no definit a [PS])
+    "marge_cos_px": 3,  # PROPOSTA (marge al voltant del cos per mesurar el fons)
+}
+
+_WEIGHTED_FOR_VOLUME = frozenset({"T1", "DIXON_W", "DIXON_F", "DIXON_IP", "DIXON_OP", "DIXON_FF"})
+_TOPOGRAPHY_SEQUENCES = frozenset({"T1", "DIXON_FF"})
+_EDEMA_SEQUENCES = frozenset({"STIR", "T2_MAP"})
+
+# Comprovacions de [PS 2.5] que aquesta versió no fa (sempre es declaren a `no_avaluat`).
+_NOT_IMPLEMENTED = (
+    {"comprovacio": "talls_oblics", "motiu": "cal l'eix del fèmur/tíbia de la segmentació (pendent)"},
+    {"comprovacio": "buits_material", "motiu": "llindar de «senyal nul» i mida mínima no definits a cap font"},
+    {"comprovacio": "biaix_n4", "motiu": "depèn de n4_correct (branca següent) i de la definició del 30 %"},
+    {"comprovacio": "regio_per_bloc", "motiu": "detecció de la regió anatòmica de cada bloc pendent"},
+)
+
+
+@dataclass
+class QCReport:
+    """Els quatre primers camps són els de la PROPOSTA (secció 9.2); la resta, ampliacions de R2."""
+
+    puntuacio_estacio: dict[str, float]  # series_uid → 0–1 (ghosting); absent = no avaluat
+    incidencies: list[dict]  # {"tipus", "abast", "efecte", "detall"}
+    capacitats: dict[str, bool]  # grau_t1, pdff, edema, grau_atrofia, volum, topografia, dti
+    error_orientacio: bool
+    metriques: dict[str, dict] = field(default_factory=dict)  # series_uid → {snr, sigma_soroll, ratio_fons…}
+    no_avaluat: list[dict] = field(default_factory=list)  # {"comprovacio", "abast"?, "motiu"}
+    parametres: dict[str, Any] = field(default_factory=dict)  # paràmetres efectius (traçabilitat)
+
+
+def run_qc(
+    series: Sequence[Any],
+    vols: Mapping[str, Any],
+    fused: Optional[FusedVolume],
+    masks: Optional[Mapping[str, Any]] = None,
+    *,
+    referencies: Optional[Mapping[str, np.ndarray]] = None,
+    fused_ff: Optional[FusedVolume] = None,
+    phase_axis: Optional[Mapping[str, Literal["y", "x"]]] = None,
+    params: Optional[Mapping[str, Any]] = None,
+) -> QCReport:
+    """Control de qualitat de l'estudi.
+
+    Args:
+        series: `SeriesInfo` de totes les sèries de l'estudi.
+        vols: `ImageVolume` originals, per ``series_uid`` (un per estació).
+        fused: volum fusionat de la seqüència base (normalment T1), o ``None``.
+        masks: `MuscleMask` per ``id_regio``, en la geometria de ``fused`` (truncament).
+        referencies: màscares de referència de la segmentació en la geometria de ``fused_ff``;
+            fa servir ``"greix_subcutani"`` per a la mediana FF i l'intercanvi greix–aigua.
+        fused_ff: mapa FF fusionat (``weighted=False``), si n'hi ha.
+        phase_axis: direcció de codificació de fase per ``series_uid`` (``"y"`` o ``"x"``), si `io`
+            la coneix; si no, el ghosting es mesura en la direcció pitjor.
+        params: substitueix valors de `DEFAULT_QC_PARAMS`.
+    """
+    p = {**DEFAULT_QC_PARAMS, **(params or {})}
+    phase_axis = phase_axis or {}
+    by_uid = {str(getattr(s, "series_uid", "")): s for s in series}
+    seqs_present = {seq_name(getattr(s, "sequence", None)) for s in series}
+    incid: list[dict] = []
+    no_eval: list[dict] = [dict(x) for x in _NOT_IMPLEMENTED]
+    scores: dict[str, float] = {}
+    metrics: dict[str, dict] = {}
+
+    # --- Geometria i orientació -----------------------------------------------------------------
+    error_orient = False
+    for uid, vol in vols.items():
+        try:
+            frame_of(vol.geometry)
+        except GeometryError as exc:
+            error_orient = True
+            incid.append(_inc("orientacio", uid, "s'atura el cas: geometria no fiable", motiu=str(exc)))
+    for s in series:
+        uid = str(getattr(s, "series_uid", ""))
+        if getattr(s, "z_reinicia", False):
+            incid.append(_inc("z_reinicia", uid, "cal encadenar els blocs per continuïtat anatòmica (io)"))
+        gruix = getattr(s, "gruix_tall_mm", None)
+        if gruix is not None and gruix > p["gruix_max_topografia_mm"]:
+            incid.append(
+                _inc(
+                    "gruix_tall",
+                    uid,
+                    "gradient proximal–distal i topografia → no_avaluable",
+                    gruix_tall_mm=float(gruix),
+                    maxim_mm=p["gruix_max_topografia_mm"],
+                )
+            )
+
+    # --- Per estació: ghosting i SNR ------------------------------------------------------------
+    for uid, vol in vols.items():
+        data = np.asarray(vol.data)
+        stats = checks.background_stats(data, body_mask(data), margin_px=int(p["marge_cos_px"]))
+        if stats is None:
+            no_eval.append({"comprovacio": "ghosting", "abast": uid, "motiu": "cos buit o sense fons mesurable"})
+            continue
+        axis = phase_axis.get(uid)
+        score, ratio = checks.ghosting_score(stats, axis, float(p["ghost_ratio_saturacio"]))
+        scores[uid] = score
+        metrics[uid] = {
+            "ratio_fons_fase_frequencia": ratio,
+            "direccio_fase": axis or "desconeguda (pitjor direcció)",
+            "sigma_soroll": stats.sigma_rayleigh,
+            "snr": stats.snr,
+        }
+        # [PS 2.5]: l'efecte del ghosting és la puntuació; cap font fixa un llindar d'incidència.
+
+    # --- Fusió: moviment i buits --------------------------------------------------------------------
+    for fv, nom in ((fused, "fused"), (fused_ff, "fused_ff")):
+        if fv is None:
+            continue
+        for m in fv.moviment_detall:
+            if m.get("moviment"):
+                incid.append(_inc("moviment_entre_estacions", m["estacio"], "registre rígid pendent; revisar contorns al solapament", **m))
+            elif m.get("estat") == "no_avaluable":
+                no_eval.append({"comprovacio": "moviment_entre_estacions", "abast": m["estacio"], "motiu": m["motiu"]})
+        for gap in fv.buits_mm:
+            incid.append(_inc("buit_cobertura", nom, "cap gradient travessa el buit; cobertura no contínua", buit_mm=gap))
+
+    # --- Truncament per múscul --------------------------------------------------------------------
+    if masks is None or fused is None:
+        no_eval.append({"comprovacio": "truncament", "motiu": "sense màscares o sense volum fusionat"})
+    else:
+        image = np.asarray(fused.volume.data)
+        for id_regio, mask in masks.items():
+            if getattr(mask, "estat", "ok") == "no_identificable":
+                continue
+            t = checks.mask_truncation(np.asarray(mask.data), image)
+            if t.buida:
+                incid.append(_inc("mascara_buida", id_regio, "res a mesurar per a aquesta regió"))
+            elif t.en_pla or t.en_z:
+                incid.append(
+                    _inc(
+                        "truncament",
+                        id_regio,
+                        "cobertura parcial del múscul (volum complet no avaluable)",
+                        en_pla=t.en_pla,
+                        en_z=t.en_z,
+                        talls=t.talls,
+                    )
+                )
+
+    # --- Mapes FF ---------------------------------------------------------------------------------
+    ff_ok = "DIXON_FF" in seqs_present
+    lo, hi = p["ff_rang"]
+    for uid, vol in vols.items():
+        if seq_name(getattr(vol.series, "sequence", None)) != "DIXON_FF":
+            continue
+        r = checks.ff_range(np.asarray(vol.data), lo, hi)
+        if r is None:
+            ff_ok = False
+            incid.append(_inc("rang_fisic_ff", uid, "mapa FF sense valors: s'atura el càlcul de PDFF"))
+        elif r.fraccio_fora_rang > p["ff_fraccio_fora_rang_max"]:
+            ff_ok = False
+            incid.append(
+                _inc("rang_fisic_ff", uid, "error d'escala: s'atura el càlcul de PDFF", minim=r.minim, maxim=r.maxim, fraccio_fora_rang=r.fraccio_fora_rang)
+            )
+    sat = (referencies or {}).get("greix_subcutani")
+    if fused_ff is not None and sat is not None:
+        ff = np.asarray(fused_ff.volume.data, dtype=np.float32)
+        if np.shape(sat) != ff.shape:
+            raise ValueError("referencies['greix_subcutani'] ha de tenir la geometria de fused_ff")
+        med = checks.ff_subcutaneous_median(ff, sat)
+        mlo, mhi = p["ff_mediana_greix_subcutani"]
+        if med is None or not (mlo <= med <= mhi):
+            ff_ok = False
+            incid.append(_inc("rang_fisic_ff", "fused_ff", "error d'escala: s'atura el càlcul de PDFF", mediana_greix_subcutani=med))
+        for cl in checks.fat_water_swap_clusters(
+            ff, sat, float(p["ff_llindar_intercanvi"]), int(p["ff_min_voxels_cluster_intercanvi"])
+        ):
+            incid.append(
+                _inc(
+                    "intercanvi_greix_aigua",
+                    "fused_ff",
+                    "PDFF dels músculs de la zona → no_avaluable (INTERCANVI_GREIX_AIGUA)",
+                    **cl,
+                )
+            )
+    elif "DIXON_FF" in seqs_present:
+        no_eval.append(
+            {"comprovacio": "ff_greix_subcutani", "motiu": "cal fused_ff i referencies['greix_subcutani'] de la segmentació"}
+        )
+
+    # --- Capacitats -------------------------------------------------------------------------------
+    capacitats = {
+        "grau_t1": "T1" in seqs_present,
+        "pdff": ff_ok,
+        "edema": bool(seqs_present & _EDEMA_SEQUENCES),
+        "grau_atrofia": False,  # sense volum esperat pediàtric → SENSE_NORMA_REFERENCIA (secció 5.10)
+        "volum": bool(seqs_present & _WEIGHTED_FOR_VOLUME),
+        "topografia": any(_topography_ok(fv, by_uid, p) for fv in (fused, fused_ff) if fv is not None),
+        "dti": "DTI" in seqs_present,
+    }
+    if error_orient:
+        capacitats = {k: False for k in capacitats}
+
+    return QCReport(
+        puntuacio_estacio=scores,
+        incidencies=incid,
+        capacitats=capacitats,
+        error_orientacio=error_orient,
+        metriques=metrics,
+        no_avaluat=no_eval,
+        parametres=p,
+    )
+
+
+def _topography_ok(fv: FusedVolume, by_uid: Mapping[str, Any], p: Mapping[str, Any]) -> bool:
+    """Topografia i gradient: T1 o PDFF amb gruix ≤ 6 mm i cobertura contínua [PS 1.3]."""
+    if seq_name(getattr(fv.volume.series, "sequence", None)) not in _TOPOGRAPHY_SEQUENCES or fv.buits_mm:
+        return False
+    for _, uid in fv.estacions:
+        gruix = getattr(by_uid.get(uid), "gruix_tall_mm", None)
+        if gruix is None or gruix > p["gruix_max_topografia_mm"]:
+            return False
+    return True
+
+
+def _inc(tipus: str, abast: str, efecte: str, **detall: Any) -> dict:
+    return {"tipus": tipus, "abast": abast, "efecte": efecte, "detall": detall}
