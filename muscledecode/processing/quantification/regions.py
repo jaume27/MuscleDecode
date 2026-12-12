@@ -10,8 +10,8 @@
 - `evidencia_visual`: on es veu el múscul (vegeu sota), amb l'etiqueta de la seva màscara;
 - `segmentacio`: la mateixa `MuscleMask` (el fingerprint només en serialitza el resum);
 - `contralateral`: asimetria D/E del parell (`asymmetry.py`, JA-4); buit si falta l'altre costat;
-- `escales`, `distribucio`: **buits**. Les escales les posa `domain.grading` (`processing` no pot
-  importar `domain`); la distribució és JA-7.
+- `distribucio`: índex radial amb EDT (`spatial.py`, JA-7), amb `banda_mm` = 0 per defecte;
+- `escales`: **buides**. Les posa `domain.grading` (`processing` no pot importar `domain`).
 
 El diccionari es retorna tal qual: convertir-lo en llista i aplicar-hi les escales abans de
 `build_fingerprint` és feina de la integració (R1), com diu H3.
@@ -49,6 +49,7 @@ from muscledecode.model.types import (
 from .asymmetry import afegeix_contralateral
 from .fat_t1 import MIN_VOXELS_DEFECTE, ResultatGreixT1, fat_t1_tots
 from .morphometry import area_per_tall_mm2, morphometry
+from .spatial import distribucio_radial
 
 __all__ = ["REFERENCIES", "ResultatRegions", "LANDMARKS_PER_ESTACIO", "observa_regions",
            "observacions_regions", "localitzacio"]
@@ -134,7 +135,7 @@ def localitzacio(mask: MuscleMask, landmarks: Any = None) -> dict[str, Any]:
 
 
 def observa_regions(rel: ImageVolume, masks: Mapping[str, MuscleMask], *, focus_min_mm2: float,
-                    landmarks: Any = None, min_voxels: int = MIN_VOXELS_DEFECTE,
+                    landmarks: Any = None, min_voxels: int = MIN_VOXELS_DEFECTE, banda_mm: float = 0.0,
                     **opcions_gmm) -> ResultatRegions:
     """Com `observacions_regions`, però també retorna les regions sense evidència i els resultats
     complets del greix (mapes de probabilitat en memòria, per a les superposicions)."""
@@ -152,7 +153,8 @@ def observa_regions(rel: ImageVolume, masks: Mapping[str, MuscleMask], *, focus_
                 raise RuntimeError(f"{rid}: mesura duplicada {k!r}")
             mesures[k] = v
         obs[rid] = RegionObservation(
-            muscle=mk.muscle, segmentacio=mk, mesures=mesures, escales={}, distribucio={},
+            muscle=mk.muscle, segmentacio=mk, mesures=mesures, escales={},
+            distribucio=distribucio_radial(mk, greix[rid], banda_mm=banda_mm, min_voxels=min_voxels),
             contralateral={}, etiquetes_morfologiques=[], localitzacio=localitzacio(mk, landmarks),
             evidencia_visual=ev,
         )
@@ -163,7 +165,7 @@ def observacions_regions(rel: ImageVolume, masks: Mapping[str, MuscleMask], *, f
                          **opcions_gmm) -> dict[str, RegionObservation]:
     """Contracte H2: una `RegionObservation` per `id_regio` (vegeu el docstring del mòdul).
 
-    `opcions_gmm` passa a `fat_t1_tots` (mètode, abast, ancoratge…); també accepta `landmarks` i
-    `min_voxels`. Les regions amb la màscara buida no hi surten: fes servir `observa_regions` per
+    `opcions_gmm` passa a `fat_t1_tots` (mètode, abast, ancoratge…); també accepta `landmarks`,
+    `min_voxels` i `banda_mm` (distribució radial). Les regions amb la màscara buida no hi surten: fes servir `observa_regions` per
     saber quines són i per què."""
     return observa_regions(rel, masks, focus_min_mm2=focus_min_mm2, **opcions_gmm).observacions
