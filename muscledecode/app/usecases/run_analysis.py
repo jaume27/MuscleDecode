@@ -83,6 +83,12 @@ def validated_sections(config: Config) -> tuple[dict, dict]:
     """Seccions `qc` i `fusio` de la configuració, amb claus comprovades (falla en tancat)."""
     qc, fus = config.section("qc"), config.section("fusio")
     unknown = (set(qc) - set(DEFAULT_QC_PARAMS)) | (set(fus) - FUSION_KEYS)
+    especial = config.section("fusio_t1_anonimitzat")
+    unknown |= set(especial) - {"z_tol_frac", "orient_tol"}
+    for key, limit in (("z_tol_frac", 0.5), ("orient_tol", 0.02)):
+        value = especial.get(key, 0)
+        if type(value) not in (int, float) or not 0 <= value <= limit:
+            raise ConfigError(f"fusio_t1_anonimitzat.{key} fora de rang [0, {limit}]")
     if unknown:
         raise ConfigError(f"claus de configuració desconegudes: {sorted(unknown)}")
     return qc, fus
@@ -135,6 +141,31 @@ class RunAnalysis:
             self._progress(ev)
         self.bus.publish(ev)
 
+    def _tria_repetides(self) -> tuple[set[str], str]:
+        """Prioritza la cobertura en pla. En empat preval el primer pseudònim de sèrie.
+        Només es descarten repeticions directes d'una sèrie escollida. El visor les conserva.
+        """
+        s, excloses, detall = self.session, set(), []
+
+        def cobertura(uid: str) -> float:
+            v = s.volumes[uid]
+            dx, dy = v.geometry.spacing_mm[0], v.geometry.spacing_mm[1]
+            return float(v.data.shape[1] * dy * v.data.shape[2] * dx)
+
+        repetides = defaultdict(set)
+        for a, b in s.series_repetides:
+            if a != b and a in s.volumes and b in s.volumes:
+                repetides[a].add(b)
+                repetides[b].add(a)
+        for uid in sorted(repetides, key=lambda u: (-cobertura(u), u)):
+            if uid in excloses:
+                continue
+            for fora in sorted(repetides[uid] - excloses):
+                excloses.add(fora)
+                motiu = "més cobertura en pla" if cobertura(uid) > cobertura(fora) else "empat de cobertura"
+                detall.append(f"{fora} exclosa (repetida de {uid}, {motiu})")
+        return excloses, "; ".join(detall)
+
     def _falla(self, pas: str, exc: BaseException) -> _Atura:
         codi = getattr(exc, "codi", None)
         motiu = f"{codi}: {exc}" if codi and not str(exc).startswith(str(codi)) else f"{type(exc).__name__}: {exc}"
@@ -149,11 +180,15 @@ class RunAnalysis:
             raise AnalysisError("no hi ha cap estudi obert")
         s.reset_analysis()
         self._progress = progress
+        excloses, detall_rep = self._tria_repetides()
         by_seq: dict[str, list] = defaultdict(list)
-        for v in s.volumes.values():
-            by_seq[v.series.sequence.value].append(v)
+        for uid, v in s.volumes.items():
+            if uid not in excloses:
+                by_seq[v.series.sequence.value].append(v)
         seqs = [q for q in sorted(by_seq) if q in WEIGHTED | MAPS]
-        self._fets, self._total = 0, len(seqs) + len(CADENA)
+        self._fets, self._total = 0, len(seqs) + len(CADENA) + (1 if excloses else 0)
+        if excloses:
+            self._step("series_repetides", "fet", detall_rep)
 
         try:
             try:
@@ -183,7 +218,13 @@ class RunAnalysis:
             pas = f"fusio_{seq}"
             self._step(pas, "en_curs")
             try:
-                fv = fuse_stations(by_seq[seq], weighted=seq in WEIGHTED, **fus_params)
+                uids = {v.series.series_uid for v in by_seq[seq]}
+                avisos = [i for i in s.incidencies_lectura if i.abast in uids]
+                reserva = {i.abast for i in avisos if i.codi == "SEQUENCIA_PER_DESCRIPCIO"}
+                params = fus_params.copy()
+                if seq == "T1" and reserva == uids:
+                    params.update(self.config.section("fusio_t1_anonimitzat"))
+                fv = fuse_stations(by_seq[seq], weighted=seq in WEIGHTED, **params)
             except StationFusionError as exc:
                 if seq == "T1":
                     raise self._falla(pas, exc)
@@ -191,7 +232,15 @@ class RunAnalysis:
                 continue
             s.fused[seq] = fv
             s.derived[pas] = fv.volume
-            self._step(pas, "fet", f"{len(fv.estacions)} estacions, {fv.volume.data.shape[0]} talls")
+            detall = [f"{len(fv.estacions)} estacions, {fv.volume.data.shape[0]} talls"]
+            if reserva:
+                detall.append(f"T1 per descripció i contrast en {len(reserva)} estacions")
+            if any(i.codi == "Z_ENCADENADA" for i in avisos):
+                detall.append("Z_ENCADENADA (posició entre blocs estimada)")
+            if params != fus_params:
+                residu = max(map(abs, fv.residu_z_mm.values()), default=0.0)
+                detall.append(f"toleràncies T1 ampliades, residu màxim en z {residu:.2f} mm")
+            self._step(pas, "fet", ", ".join(detall))
         base = s.fused.get("T1")
         if base is None:
             raise _Atura("no_avaluable", "lectura", "l'estudi no té cap sèrie T1: la Ruta B (cuixa T1) no s'hi pot aplicar")
@@ -202,7 +251,9 @@ class RunAnalysis:
         # 3 · QC (amb les màscares i les referències de la segmentació, si n'hi ha)
         self._step("qc", "en_curs")
         try:
-            s.qc = run_qc(s.study.series, s.volumes, base, s.masks if segmentat else None,
+            actius = {v.series.series_uid: v for grup in by_seq.values() for v in grup}
+            series = [serie for serie in s.study.series if serie.series_uid in actius]
+            s.qc = run_qc(series, actius, base, s.masks if segmentat else None,
                           referencies=s.referencies or None, fused_ff=s.fused.get("DIXON_FF"), params=qc_params)
         except Exception as exc:  # noqa: BLE001 - qualsevol error del QC atura la cadena amb motiu
             raise self._falla("qc", exc)

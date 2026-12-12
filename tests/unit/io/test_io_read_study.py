@@ -132,21 +132,28 @@ def test_three_plane_localizer_does_not_break_the_study(tmp_path):
 
 # --- reinici de z i sèries repetides (secció 4: col6/sma, tk2) --------------------------------------
 
-def test_z_restart_blocks_are_flagged_and_r2_refuses_them(tmp_path):
+def test_z_restart_blocks_are_chained_by_anatomy(tmp_path):
+    """P12: blocs amb la mateixa z però anatomia diferent s'encadenen per continuïtat de
+    la secció del cos, com `visor_casos.py`. La z entre blocs és estimada i es declara."""
     ph, _, _ = _phantom()
-    # Dos blocs amb la mateixa z però anatomia diferent: el segon és una secció més petita
-    # (mateixos píxels amb PixelSpacing de 0,6 mm → àrea × 0,36), com cames vs. cuixes.
+    # El segon bloc és una secció més petita (mateixos píxels amb PixelSpacing de 0,6 mm → àrea × 0,36),
+    # com cames vs. cuixes: ha d'anar a sota.
     write_series(tmp_path / "bloc1", SeriesSpec(data=ph[:6], step_mm=-SZ, centre_lps=(0, 0, 0)), seed=1)
     write_series(tmp_path / "bloc2", SeriesSpec(data=ph[6:12], step_mm=-SZ, centre_lps=(0, 0, 0),
                                                 pixel_spacing=(0.6, 0.6)), seed=2)
     res = _read(tmp_path)
-    assert all(v.series.z_reinicia for v in res.volumes.values())
+    assert not any(v.series.z_reinicia for v in res.volumes.values())
     assert res.series_repetides == []
-    assert sum(i.codi == "Z_REINICIA" for i in res.incidencies) == 2
+    assert sum(i.codi == "Z_ENCADENADA" for i in res.incidencies) == 2
+    assert not any(i.codi == "Z_REINICIA" for i in res.incidencies)
+    gran = next(v for v in res.volumes.values() if v.geometry.spacing_mm[0] == pytest.approx(1.0))
+    petit = next(v for v in res.volumes.values() if v.geometry.spacing_mm[0] == pytest.approx(0.6))
+    assert all(t.startswith("z_encadenada") for v in (gran, petit) for t in v.transformacions)
+    z = lambda v: [float(v.geometry.affine_ras[2, 3]), float(v.geometry.affine_ras[2, 3] + SZ * (v.data.shape[0] - 1))]
+    assert min(z(gran)) == pytest.approx(max(z(petit)) + SZ)          # just a sota, al mateix espaiat
     preproc = pytest.importorskip("muscledecode.processing.preproc")
-    with pytest.raises(preproc.StationFusionError) as e:
-        preproc.fuse_stations(list(res.volumes.values()), weighted=True)
-    assert e.value.codi == "Z_REINICIA"
+    fv = preproc.fuse_stations(list(res.volumes.values()), weighted=True)
+    assert fv.volume.data.shape[0] == 12 and all(abs(r) < 1e-6 for r in fv.residu_z_mm.values())
 
 
 def test_repeated_series_with_other_fov_is_reported_not_restarted(tmp_path):
@@ -212,12 +219,21 @@ def test_laterality_comes_from_the_affine_even_with_mirrored_acquisition(tmp_pat
         assert np.all(x_ras > 0)           # RAS +x = dreta del pacient
 
 
-@pytest.mark.parametrize("pp", [None, "XYZ"])
-def test_unknown_patient_position_stops_the_case(tmp_path, pp):
-    write_series(tmp_path / "s", _station(0, 4, patient_position=pp))
+def test_unknown_patient_position_stops_the_case(tmp_path):
+    write_series(tmp_path / "s", _station(0, 4, patient_position="XYZ"))
     with pytest.raises(StudyReadError) as e:
         _read(tmp_path)
     assert e.value.codi == "ORIENTACIO"
+
+
+def test_missing_patient_position_opens_with_a_warning(tmp_path):
+    """Dades anonimitzades: PatientPosition buit a tots els talls. L'afí surt d'IOP/IPP igualment."""
+    write_series(tmp_path / "s", _station(0, 4, patient_position=None))
+    res = _read(tmp_path)
+    (v,) = res.volumes.values()
+    assert v.geometry.patient_position == ""
+    assert [i.codi for i in res.incidencies] == ["POSICIO_PACIENT_ABSENT"]
+    assert np.all(np.diag(v.geometry.affine_ras)[:3] > 0)
 
 
 def test_legs_ffs_and_trunk_hfs_in_one_study_are_fine(tmp_path):
