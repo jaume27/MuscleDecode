@@ -195,8 +195,13 @@ class AppWindow(QMainWindow):
         elif SegmentThighs(s).available():
             sub = "No s'han trobat els contorns de cada múscul. Marca on comença i on acaba la cuixa per mesurar-la."
         else:
-            sub = (f"L'anàlisi no ha pogut mesurar els músculs ({r.get('pas') or r.get('estat') or '—'}: "
-                   f"{r.get('motiu') or 'vegeu el mode expert'}).")
+            obs = next((st for st in s.analisi if st.get("pas") == "observacions" and st.get("estat") != "fet"), {})
+            if "focus_min_mm2" in (obs.get("detall") or ""):
+                sub = ("Hi ha contorns, però no s'ha mesurat el greix: en un estudi no sintètic cal fixar "
+                       "quantificacio.focus_min_mm2 (Q2) a la configuració local (vegeu el README).")
+            else:
+                sub = (f"L'anàlisi no ha pogut mesurar els músculs ({r.get('pas') or r.get('estat') or '—'}: "
+                       f"{r.get('motiu') or 'vegeu el mode expert'}).")
         if s.sintetic:
             sub += "  ·  ESTUDI SINTÈTIC (fantoma de prova)"
         self.study.set_study(title=f"Pacient {s.study.id_pseudonim}", subtitle=sub, volume=volum_base(s),

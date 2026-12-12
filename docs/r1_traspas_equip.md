@@ -19,7 +19,10 @@ Documents relacionats:
   - el botó **«Validar i descarregar l'informe PDF»**.
 - **Contorns:** sense contorns experts, l'aplicació fa servir **MuscleMap** si està instal·lat i configurat. Si no hi és o no troba músculs, **proposa sola on és la cuixa** i en mesura els **compartiments** (anterior, medial i posterior). El metge pot corregir l'interval de cuixa amb dos clics.
 - **PDF:** sempre amb els sintètics. Amb els casos reals, només si la configuració local ho autoritza (`informe.exportacio_autoritzada: true`).
-- **Per tenir el heatmap per múscul en un PC nou**, cal instal·lar `torch` i `monai`, baixar els pesos de MuscleMap i crear una configuració local ([§2](#2-posar-ho-en-marxa-en-un-pc-nou-el-que-cal-descarregar)).
+- **Per tenir el heatmap per múscul en un PC nou** cal fer tres coses ([§2](#2-posar-ho-en-marxa-en-un-pc-nou-el-que-cal-descarregar)):
+  1. instal·lar `torch` i `monai`;
+  2. baixar els pesos de MuscleMap;
+  3. crear una configuració local amb **`quantificacio.focus_min_mm2`**. Sense aquest valor (Q2), un estudi real no mesura el greix ni dona heatmap ([§5.2](#52-per-què-no-sortia-al-pc-den-joan-i-a-en-pol-sí)).
 
 ---
 
@@ -94,6 +97,11 @@ musclemap:
   # dispositiu: auto        # cpu | cuda | mps | auto
   # solapament: 0.5         # 0.9 com MuscleMap original: unes 6 vegades més lent
   # volum_min_mm3: 1000.0   # màscares més petites es descarten
+
+# Q2 · IMPRESCINDIBLE per als estudis NO sintètics. Sense aquest valor, el pas «observacions» queda
+# pendent i no hi ha % de greix, ni heatmap, ni troballes. PROPOSTA de prototip (README d'en Pol), no validada.
+quantificacio:
+  focus_min_mm2: 10.0
 
 # NOMÉS si l'organització ho ha autoritzat: permet desar el PDF dels casos reals.
 informe:
@@ -182,19 +190,24 @@ Notes:
 
 ### 5.2 Per què no sortia al PC d'en Joan i a en Pol sí
 
-- Fins aquesta nit, el heatmap **només sortia amb contorns per múscul** (experts o MuscleMap).
-- Al PC d'en Joan **no hi havia MuscleMap** (ni `torch` ni `monai` ni pesos). Un cas real sense contorns anava a compartiments, i els compartiments no tenien heatmap.
-- En Pol té MuscleMap instal·lat i configurat. Per això a ell li surten els contorns per múscul i el heatmap.
+Hi havia **tres causes**, i en Pol les tenia resoltes al seu PC:
+
+1. **Faltava MuscleMap.** Al PC d'en Joan no hi havia `torch`, `monai` ni els pesos. Un cas real sense contorns anava a compartiments.
+2. **Els compartiments no tenien heatmap.** Fins aquesta nit, el heatmap només sortia amb contorns per múscul.
+3. **Faltava `quantificacio.focus_min_mm2` (Q2).** És la causa principal. En un estudi **no sintètic**, sense aquest valor el pas `observacions` queda «pendent: cal quantificacio.focus_min_mm2 a la configuració (Q2)». Llavors no es calcula el greix per múscul: ni % a la taula, ni heatmap, ni troballes. Això passa **encara que MuscleMap hagi fet bé els contorns**. Els fantomes no ho necessiten perquè fan servir `demo.focus_min_mm2`. En Pol té el valor al seu fitxer local (commit `6dbd441`, README).
 
 **Què s'ha canviat:**
 1. Al PC d'en Joan, MuscleMap ja està instal·lat i configurat (§2), amb dreceres noves a l'escriptori.
-2. El heatmap també surt amb compartiments.
+2. La configuració local d'en Joan porta `quantificacio.focus_min_mm2: 10.0`. És la proposta de prototip del README d'en Pol, **no validada**: Q2 continua obert.
+3. El heatmap també surt amb compartiments.
+4. Si falta Q2, la capçalera de «Estudi» ara ho diu clarament («Hi ha contorns, però no s'ha mesurat el greix…»).
 
 **Si encara no surt, comproveu-ho en aquest ordre:**
-1. Heu obert l'aplicació **amb `--config`** (amb la drecera nova o la comanda de §2.5)? Sense configuració, MuscleMap està desactivat.
-2. Què diu la capçalera de «Estudi»? «Contorns automàtics de MuscleMap» vol dir que l'ha fet servir. «Sense contorns de cada múscul: es mesuren els compartiments» vol dir que no hi era o que no ha trobat músculs.
-3. Al mode expert, la pestanya «Anàlisi» té el detall del pas `segmentacio`. Per exemple: «MuscleMap: 18 màscares de 26 músculs…», «MuscleMap no disponible (DEPENDENCIA_ABSENT)…» o «…descartades per mida…».
-4. Si el botó «Heatmap de greix» és gris, l'ajuda emergent diu «Aquest estudi no té mapa de greix per vòxel». Vol dir que l'anàlisi no ha arribat a les observacions de greix: mireu la pestanya «Anàlisi».
+1. Heu obert l'aplicació **amb `--config`** (amb la drecera nova o la comanda de §2.5)? Sense configuració, MuscleMap està desactivat i en un estudi real no hi ha Q2.
+2. La configuració local porta `quantificacio.focus_min_mm2`?
+3. Què diu la capçalera de «Estudi»? «Contorns automàtics de MuscleMap» vol dir que l'ha fet servir. «Sense contorns de cada múscul: es mesuren els compartiments» vol dir que no hi era o que no ha trobat músculs.
+4. Al mode expert, la pestanya «Anàlisi» té el detall del pas `segmentacio`. Per exemple: «MuscleMap: 18 màscares de 26 músculs…», «MuscleMap no disponible (DEPENDENCIA_ABSENT)…» o «…descartades per mida…».
+5. Si el botó «Heatmap de greix» és gris, l'ajuda emergent diu «Aquest estudi no té mapa de greix per vòxel». Vol dir que l'anàlisi no ha arribat a les observacions de greix: mireu la pestanya «Anàlisi».
 
 ### 5.3 Què cal validar (Jaume)
 
@@ -307,6 +320,7 @@ Capes: només `ui` importa Qt. L'ordre és `ui → app → (io | processing | do
 - [ ] **Cas real amb MuscleMap al PC de la demo.** Que la drecera porti `--config`. Mesurar quant triga. Comprovar que surten la taula per múscul i el heatmap.
 - [ ] **Qualitat dels contorns de MuscleMap** (Pol): taula per múscul i costat, i quins músculs cal amagar si surten malament.
 - [ ] **% de greix contra la veritat del fantoma** (Jaume): taula d'error per múscul i costat, i un fantoma asimètric per comprovar D/E.
+- [ ] **Decidir Q2 (`focus_min_mm2`)**: ara hi ha 10 mm² com a prototip al fitxer local. Cal un valor acordat, o dir a la demo que és provisional.
 - [ ] **Decidir què ensenyem dels graus** (D4): «n/a» amb explicació, o llindars provisionals marcats com a PROVISIONAL.
 - [ ] **Assajar el guió:** arrossegar → estudi → heatmap → clic en un múscul → validar i descarregar → obrir el PDF.
 
