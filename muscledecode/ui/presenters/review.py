@@ -48,6 +48,7 @@ class ReviewPresenter(QObject):
     busyChanged = Signal(bool)
     statusChanged = Signal(str)
     progressChanged = Signal(int)
+    stepChanged = Signal(str, str)        # pas i estat de l'anàlisi en curs (pantalla «Analitzant…»)
     openFailed = Signal(str, str)            # (codi, missatge) quan no s'ha pogut obrir l'estudi
     studyShown = Signal()                    # estudi obert i a punt per mirar
     analyzed = Signal()                      # l'anàlisi ha acabat (bé o amb error): pantalla «Estudi»
@@ -604,6 +605,7 @@ class ReviewPresenter(QObject):
 
     def _on_progress(self, ev: AnalysisProgress) -> None:
         self.progressChanged.emit(int(round(ev.percent)))
+        self.stepChanged.emit(ev.pas, ev.estat)
         self.statusChanged.emit(f"{ev.pas}: {ev.estat}")
 
     def _on_analyzed(self) -> None:

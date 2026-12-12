@@ -397,7 +397,8 @@ class SliceViewer(QFrame):
         if self._data is None:
             return ""
         w, l = self.window_level()
-        return (f"{self._title} · tall {self.current_slice + 1}/{self._data.shape[0]} · W {w:.0f} L {l:.0f}"
+        cap = f"{self._title} · " if self._title else ""
+        return (f"{cap}tall {self.current_slice + 1}/{self._data.shape[0]} · W {w:.0f} L {l:.0f}"
                 f" · zoom {_coma(self.zoom, 1)}×")
 
     # --- pintar ------------------------------------------------------------------------------
@@ -454,7 +455,8 @@ class SliceViewer(QFrame):
             self.overlay.setRect(rect)
         else:
             self.overlay.clear()
-        self.info.setText(f"{self._title}  ·  tall {k + 1}/{self._data.shape[0]}")
+        self.info.setText(f"{self._title}  ·  tall {k + 1}/{self._data.shape[0]}" if self._title
+                          else f"tall {k + 1}/{self._data.shape[0]}")
         self._update_corners()
         self.sliceChanged.emit(k)
 

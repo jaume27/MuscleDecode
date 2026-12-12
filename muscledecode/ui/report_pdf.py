@@ -353,6 +353,10 @@ def study_section_html(session, images: Mapping[str, np.ndarray], *, table: bool
                      "<th>Greix D</th><th>Greix E</th><th>D − E</th><th>Grau D</th><th>Grau E</th>"
                      "<th>Volum D (cm³)</th><th>Volum E (cm³)</th></tr>")
         for f in resum.files:
+            if not f.trobat:                   # múscul esperat que el segmentador no ha trobat: es diu, sense dades
+                parts.append(f"<tr><td><i>{_e(f.nom)}</i></td><td colspan='7' align='center'><i>no trobat "
+                             f"({_e(f.d.motiu or 'sense contorn')})</i></td></tr>")
+                continue
             cells = []
             for c in (f.d, f.e):
                 if c.greix_pct is None:
@@ -375,8 +379,8 @@ def study_section_html(session, images: Mapping[str, np.ndarray], *, table: bool
             parts.append(f"<p>Mitjana de greix: dreta <b>{_c(md, ' %')}</b>, esquerra <b>{_c(me, ' %')}</b>.</p>")
     if HEAT_URL in images:
         parts.append(f"<h2>Mapa de greix (heatmap)</h2><p><img src='{HEAT_URL}' width='420'></p>"
-                     "<p class='meta'>Probabilitat de greix de cada vòxel de múscul: blau = múscul, groc = intermedi, "
-                     "vermell = greix. Convenció radiològica: la dreta del pacient és a l'esquerra de la imatge.</p>")
+                     "<p class='meta'>Probabilitat de greix de cada vòxel de múscul, de 0 (blau) a 1 (vermell), "
+                     "segons el model de mescla en T1. Convenció radiològica: la dreta del pacient és a l'esquerra de la imatge.</p>")
     if PERFIL_URL in images:
         parts.append(f"<h2>Greix al llarg de la cuixa</h2><p><img src='{PERFIL_URL}' width='520'></p>")
     return "".join(parts)

@@ -44,6 +44,33 @@ from muscledecode.ui.widgets.display import finding_rows
 from muscledecode.ui.workers.pool import WorkerPool
 
 
+# Pas de l'anàlisi → text per a la pantalla «Analitzant…»
+PASSOS = {
+    "fusio_T1": "Unint les estacions de la imatge",
+    "segmentacio": "Trobant els músculs",
+    "qc": "Comprovant la qualitat de la imatge",
+    "n4": "Corregint la intensitat",
+    "intensitat_relativa": "Normalitzant la intensitat",
+    "observacions": "Mesurant el greix de cada múscul",
+    "escales": "Calculant els graus",
+    "fingerprint": "Preparant els resultats",
+    "signes": "Avaluant els signes",
+    "troballes": "Preparant les propostes per revisar",
+}
+
+
+def text_pas(pas: str, estat: str) -> str:
+    """(«segmentacio», «MuscleMap, tall 3 de 8») → «Trobant els músculs · MuscleMap, tall 3 de 8»."""
+    nom = PASSOS.get(pas, pas)
+    if estat in ("en_curs", "fet"):
+        return f"{nom}…"
+    if estat == "pendent":
+        return f"{nom}: queda pendent"
+    if estat == "error":
+        return f"{nom}: no s'ha pogut fer"
+    return f"{nom} · {estat}"
+
+
 class AppWindow(QMainWindow):
     def __init__(self, refs: Sequence = (), session: Optional[Session] = None, bus: Optional[EventBus] = None,
                  config: Optional[Config] = None, pool: Optional[WorkerPool] = None,
@@ -112,11 +139,14 @@ class AppWindow(QMainWindow):
         self.viewer_status = QLabel("")             # tall, W/L i zoom de la vista activa
         self.statusBar().addPermanentWidget(self.viewer_status)
         self.statusBar().addPermanentWidget(self.progress)
-        self.review.grid.statusChanged.connect(self.viewer_status.setText)
+        # Tall, W/L i zoom: només de la vista que es veu (l'estudi o el mode expert)
+        self.review.grid.statusChanged.connect(lambda t: self._viewer_status(1, t))
         self.presenter = ReviewPresenter(self.session, self.bus, self.study_list, self.review, pool, config)
         self.presenter.auto_analyze = auto_analyze
-        self.presenter.statusChanged.connect(lambda t: self.statusBar().showMessage(t))
-        self.presenter.statusChanged.connect(self.busy_step.setText)
+        # A «Analitzant…» el pas ja surt al centre, en text per al metge
+        self.presenter.statusChanged.connect(lambda t: self.statusBar().showMessage(t)
+                                             if self.stack.currentWidget() is not self.busy_page else None)
+        self.presenter.stepChanged.connect(lambda pas, estat: self.busy_step.setText(text_pas(pas, estat)))
         self.presenter.progressChanged.connect(self.progress.setValue)
         self.presenter.progressChanged.connect(self.busy_progress.setValue)
         self.presenter.studyShown.connect(self.show_work)
@@ -130,6 +160,9 @@ class AppWindow(QMainWindow):
         self.study.openSavedRequested.connect(self.presenter._open_saved)
         self.study.thighMarkRequested.connect(self._thigh_mark)
         self.study.thighMeasureRequested.connect(self._thigh_measure)
+        self.study.viewer.statusChanged.connect(lambda t: self._viewer_status(2, t))
+        self.stack.currentChanged.connect(self._page_changed)
+        self._page_changed(self.stack.currentIndex())
         self._thigh_bounds: list = [None, None]
 
         self.welcome.openFolderRequested.connect(self.choose_folder)
@@ -140,6 +173,23 @@ class AppWindow(QMainWindow):
         self.welcome.set_demo_studies(self._refs)
         self.study_list.set_studies(self._refs)
         self.resize(1500, 900)
+
+    # --- barra d'estat ---------------------------------------------------------------------------
+    def _viewer_status(self, page: int, text: str) -> None:
+        if self.stack.currentIndex() == page:
+            self.viewer_status.setText(text)
+
+    def _page_changed(self, index: int) -> None:
+        """Una sola barra de progrés: a «Analitzant…» ja n'hi ha una al centre; a l'inici no cal."""
+        self.progress.setVisible(index in (1, 2))
+        self.viewer_status.setVisible(index in (1, 2))
+        if index == 2:
+            self.viewer_status.setText(self.study.viewer.status_text())
+        elif index == 1:
+            self.viewer_status.setText(self.review.grid.active.status_text())
+        elif index == 3:
+            self.busy_step.setText("Obrint l'estudi…")
+            self.statusBar().clearMessage()
 
     # --- entrada --------------------------------------------------------------------------------
     def show_welcome(self) -> None:
@@ -181,14 +231,17 @@ class AppWindow(QMainWindow):
         r = s.resultat or {}
         model = any(getattr(m, "font", None) == "preentrenat" for m in s.masks.values())
         if resum.ruta == "muscular" and model:
-            sub = (f"{len(resum.files)} músculs mesurats a les dues cuixes. Contorns automàtics de MuscleMap: "
+            n = len(resum.files) - len(resum.no_trobats)
+            sub = (f"{n} músculs mesurats a les dues cuixes. Contorns automàtics de MuscleMap: "
                    "revisa'ls a la imatge abans de validar.")
+            if resum.no_trobats:
+                sub += f" No ha trobat {len(resum.no_trobats)} músculs (en gris a la taula)."
             seg = next((st for st in s.analisi if st.get("pas") == "segmentacio"), {})
             if "ATENCIÓ" in (seg.get("detall") or ""):
                 sub = (f"ATENCIÓ: MuscleMap només ha trobat {len(s.masks)} músculs. Comprova que la imatge sigui "
                        "una cuixa en T1 abans de fer-ne l'informe.")
         elif resum.ruta == "muscular":
-            sub = f"{len(resum.files)} músculs mesurats a les dues cuixes (contorns per múscul)."
+            sub = f"{len(resum.files)} músculs mesurats a les dues cuixes (contorns d'experts)."
         elif resum.ruta == "compartiments":
             sub = ("Sense contorns de cada múscul: es mesuren els compartiments anterior, medial i posterior "
                    "de cada cuixa (proposta automàtica).")
@@ -275,10 +328,12 @@ class AppWindow(QMainWindow):
         elif p.last_saved is not None:
             self.study.set_report_state(f"Informe desat: {p.last_saved.name}", can_download=True, saved=True)
         elif resum.pendents:
+            auto = (f" Els contorns de {resum.automatics} músculs són automàtics (MuscleMap)."
+                    if resum.automatics else "")
             self.study.set_report_state(
-                f"Revisa la imatge i la taula. En validar, acceptes les {resum.pendents} propostes automàtiques "
-                "amb les teves inicials i es fa l'informe. Per decidir-les una a una, «Mode expert».",
-                can_download=True)
+                f"Revisa la imatge tall a tall i la taula.{auto} En validar, acceptes les {resum.pendents} propostes "
+                "automàtiques amb les teves inicials i es fa l'informe. Per decidir-les una a una, «Mode expert».",
+                can_download=True, needs_review=True)
         else:
             self.study.set_report_state("Revisió feta: ja pots descarregar l'informe.", can_download=True)
 
@@ -289,9 +344,20 @@ class AppWindow(QMainWindow):
         if p._ensure_user() is None:
             self.statusBar().showMessage("Cal posar les teves inicials per fer l'informe")
             return
-        pend = resum_estudi(s).pendents
+        resum = resum_estudi(s)
+        pend = resum.pendents
+        if pend and not self.study.reviewed():
+            self.statusBar().showMessage("Primer marca «He revisat la imatge i els contorns tall a tall».")
+            return
         if pend:
-            q = (f"Confirmes que has revisat les imatges i els resultats?\n\nS'acceptaran les {pend} propostes "
+            detalls = []
+            if resum.automatics:
+                detalls.append(f"· Els contorns de {resum.automatics} músculs són automàtics (MuscleMap).")
+            if resum.no_trobats:
+                detalls.append(f"· MuscleMap no ha trobat {len(resum.no_trobats)} músculs: "
+                               + ", ".join(resum.no_trobats) + ".")
+            extra = ("\n\n" + "\n".join(detalls)) if detalls else ""
+            q = (f"Confirmes que has revisat les imatges i els resultats?{extra}\n\nS'acceptaran les {pend} propostes "
                  f"automàtiques amb les inicials «{s.usuari}» i quedarà registrat.")
             ok = p.ask_confirm(q) if p.ask_confirm else (
                 QMessageBox.question(self, "Validar l'estudi", q) == QMessageBox.StandardButton.Yes)

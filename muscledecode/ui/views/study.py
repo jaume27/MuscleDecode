@@ -17,8 +17,9 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QBrush, QColor
-from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QHBoxLayout, QHeaderView, QLabel, QPushButton,
-                               QRadioButton, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QHBoxLayout, QHeaderView, QLabel,
+                               QPushButton, QRadioButton, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout,
+                               QWidget)
 
 from muscledecode.ui.widgets.display import heat_rgb
 from muscledecode.ui.widgets.slice_viewer import SliceViewer
@@ -35,6 +36,20 @@ AJUDA = (
     "Volum del múscul a l'interval analitzat, cuixa esquerra (cm³)",
 )
 COLOR_D, COLOR_E = "#4C9BE8", "#F0A33C"
+# Codis de motiu de grau → text per al metge (la resta es mostra tal qual)
+MOTIUS_GRAU = {
+    "LLINDAR_NO_CALIBRAT": "el % de greix queda fora del tram calibrat de l'escala",
+    "DISTRIBUCIO_UNIMODAL": "no es distingeixen bé múscul i greix en aquest múscul",
+    "QC_ARTEFACTE": "la qualitat de la imatge no ho permet",
+}
+NOTA_GRAU = ("«n/a» al grau: només es dona grau Mercuri-equivalent quan el % de greix és dins el tram calibrat de "
+             "l'escala, o si no hi ha mesura. Passa el ratolí per sobre per veure'n el motiu.")
+
+
+def _gradient_css() -> str:
+    stops = ", ".join(f"stop:{t:.2f} rgb({int(r)},{int(g)},{int(b)})"
+                      for t, (r, g, b) in zip(np.linspace(0, 1, 5), heat_rgb(np.linspace(0, 1, 5))))
+    return f"background: qlineargradient(x1:0, y1:0, x2:1, y2:0, {stops}); border-radius: 3px;"
 
 
 def _coma(x: float, dec: int = 1) -> str:
@@ -79,6 +94,7 @@ class StudyView(QWidget):
         # --- imatge -------------------------------------------------------------------------------
         self.viewer = SliceViewer()
         self.viewer.set_tool("wl")
+        self.viewer.info.hide()                  # el tall ja surt a la cantonada de la imatge
         self.mode_muscles = QRadioButton("Músculs")
         self.mode_heat = QRadioButton("Heatmap de greix")
         self.mode_muscles.setChecked(True)
@@ -86,9 +102,17 @@ class StudyView(QWidget):
         grp.addButton(self.mode_muscles)
         grp.addButton(self.mode_heat)
         self.mode_heat.toggled.connect(lambda _on: self._apply_mode())
-        self.legend = QLabel("<span style='color:#2868dc'>■</span> múscul sa &nbsp; "
-                             "<span style='color:#f5d73c'>■</span> intermedi &nbsp; "
-                             "<span style='color:#dc2828'>■</span> greix")
+        # Escala contínua de la probabilitat de greix de cada vòxel (no és un judici clínic)
+        self.legend = QWidget()
+        lg = QHBoxLayout(self.legend)
+        lg.setContentsMargins(0, 0, 0, 0)
+        bar = QLabel("")
+        bar.setFixedSize(110, 12)
+        bar.setStyleSheet(_gradient_css())
+        lg.addWidget(QLabel("Probabilitat de greix:  0"))
+        lg.addWidget(bar)
+        lg.addWidget(QLabel("1"))
+        self.legend.setToolTip("Probabilitat de greix de cada vòxel de múscul segons el model de mescla (GMM) en T1")
         self.legend.setVisible(False)
         modes = QHBoxLayout()
         modes.addWidget(QLabel("Veure:"))
@@ -146,19 +170,36 @@ class StudyView(QWidget):
         self.table.itemSelectionChanged.connect(self._row_selected)
         self.summary = QLabel("")
         self.summary.setWordWrap(True)
+        self.grade_note = QLabel(NOTA_GRAU)
+        self.grade_note.setWordWrap(True)
+        self.grade_note.setStyleSheet("color: palette(mid); font-size: 11px;")
+        self.grade_note.hide()
         self.plot = pg.PlotWidget()
+        fons = self.palette().color(self.backgroundRole())
+        text = self.palette().color(self.foregroundRole())
+        self.plot.setBackground(fons)
+        for ax in ("left", "bottom"):
+            self.plot.getAxis(ax).setPen(pg.mkPen(text))
+            self.plot.getAxis(ax).setTextPen(pg.mkPen(text))
         self.plot.setMinimumHeight(170)
         self.plot.setLabel("left", "% greix")
         self.plot.setLabel("bottom", "Tall (de dalt a baix)")
-        self.plot.addLegend(offset=(10, 5))
+        self.plot.addLegend(offset=(10, 5), labelTextColor=text)
         self.plot.showGrid(x=False, y=True, alpha=0.2)
         self.plot.setYRange(0, 100, padding=0.02)
         self.plot.setMouseEnabled(x=False, y=False)
+        self.plot.setToolTip("Clica un punt per anar a aquell tall")
+        # Línia del tall que es veu a la imatge; clicar la gràfica hi salta
+        self.slice_line = pg.InfiniteLine(angle=90, movable=False, pen=pg.mkPen(text, width=1, style=Qt.PenStyle.DashLine))
+        self.plot.scene().sigMouseClicked.connect(self._plot_clicked)
+        self.viewer.sliceChanged.connect(self._mark_slice)
+        self._talls: np.ndarray = np.array([], dtype=int)
         right = QWidget()
         rl = QVBoxLayout(right)
         rl.setContentsMargins(0, 0, 0, 0)
         rl.addWidget(self.table_title)
         rl.addWidget(self.table, 3)
+        rl.addWidget(self.grade_note)
         rl.addWidget(self.summary)
         self.plot_title = QLabel("Greix al llarg de la cuixa")
         rl.addWidget(self.plot_title)
@@ -183,8 +224,15 @@ class StudyView(QWidget):
             " border-radius: 8px; padding: 0 26px; } QPushButton:hover { background: #185FA5; }"
             " QPushButton:disabled { background: #4a5058; color: #a0a6ac; }")
         self.download_button.clicked.connect(self.downloadRequested.emit)
+        # Cal confirmar la revisió abans de validar: el botó no accepta res sense aquesta marca
+        self.reviewed_check = QCheckBox("He revisat la imatge i els contorns tall a tall")
+        self.reviewed_check.setToolTip("Passa pels talls amb la roda del ratolí i clica cada múscul de la taula")
+        self.reviewed_check.toggled.connect(lambda _on: self._update_download())
+        self.reviewed_check.hide()
+        self._can_download = False
         foot = QHBoxLayout()
         foot.addWidget(self.status, 1)
+        foot.addWidget(self.reviewed_check)
         foot.addWidget(self.open_button)
         foot.addWidget(self.download_button)
 
@@ -201,6 +249,11 @@ class StudyView(QWidget):
     def set_study(self, *, title: str, subtitle: str, volume, masks: dict, heat, resum, perfil) -> None:
         self.title.setText(title)
         self.subtitle.setText(subtitle)
+        comp = resum is not None and resum.ruta == "compartiments"
+        self.table_title.setText("Resultats per compartiment" if comp else "Resultats per múscul")
+        self.table.horizontalHeaderItem(0).setText("Compartiment" if comp else "Múscul")
+        self.mode_muscles.setText("Compartiments" if comp else "Músculs")
+        self.reviewed_check.setChecked(False)
         self._masks = {k: np.asarray(m.data, bool) for k, m in masks.items()}
         self._heat = heat
         if volume is not None:
@@ -225,15 +278,29 @@ class StudyView(QWidget):
         self.thigh_text.setText(text or "")
         self.measure_button.setEnabled(can_measure)
 
-    def set_report_state(self, text: str, *, can_download: bool, saved: bool = False) -> None:
+    def set_report_state(self, text: str, *, can_download: bool, saved: bool = False,
+                         needs_review: bool = False) -> None:
+        """``needs_review``: queden propostes per acceptar; el botó espera la marca «He revisat…»."""
         self.status.setText(text)
-        self.download_button.setEnabled(can_download)
+        self._can_download = can_download
+        self.reviewed_check.setVisible(needs_review and can_download)
         self.open_button.setVisible(saved)
+        self._update_download()
+
+    def reviewed(self) -> bool:
+        """Cert si no cal la marca de revisió o si el metge l'ha posada."""
+        return not self.reviewed_check.isVisibleTo(self) or self.reviewed_check.isChecked()
+
+    def _update_download(self) -> None:
+        needs = self.reviewed_check.isVisibleTo(self)
+        self.download_button.setEnabled(self._can_download and (not needs or self.reviewed_check.isChecked()))
 
     def clear(self) -> None:
         self.viewer.clear()
         self.table.setRowCount(0)
         self.plot.clear()
+        self._talls = np.array([], dtype=int)
+        self.reviewed_check.setChecked(False)
         self.title.setText("")
         self.subtitle.setText("")
         self.set_report_state("", can_download=False)
@@ -257,14 +324,17 @@ class StudyView(QWidget):
         self._rows = list(resum.files) if resum is not None else []
         self.table.setRowCount(len(self._rows))
         for r, f in enumerate(self._rows):
+            if not f.trobat:
+                self._absent_row(r, f)
+                continue
             dif = f.diferencia_pp
             cells = [
                 (f.nom, None, None),
                 (f"{_coma(f.d.greix_pct)} %" if f.d.greix_pct is not None else "n/a", _fat_brush(f.d.greix_pct), f.d.motiu),
                 (f"{_coma(f.e.greix_pct)} %" if f.e.greix_pct is not None else "n/a", _fat_brush(f.e.greix_pct), f.e.motiu),
                 (("+" if dif > 0 else "") + _coma(dif) if dif is not None else "—", None, None),
-                (str(f.d.grau) if f.d.grau is not None else "n/a", None, f.d.motiu_grau),
-                (str(f.e.grau) if f.e.grau is not None else "n/a", None, f.e.motiu_grau),
+                (str(f.d.grau) if f.d.grau is not None else "n/a", None, _motiu_grau(f.d.motiu_grau)),
+                (str(f.e.grau) if f.e.grau is not None else "n/a", None, _motiu_grau(f.e.motiu_grau)),
                 (f"{_coma(f.d.volum_cm3)} cm³" if f.d.volum_cm3 is not None else "—", None, None),
                 (f"{_coma(f.e.volum_cm3)} cm³" if f.e.volum_cm3 is not None else "—", None, None),
             ]
@@ -282,6 +352,15 @@ class StudyView(QWidget):
                     it.setFont(f2)
                     it.setToolTip("Asimetria ≥ 10 punts entre dreta i esquerra")
                 self.table.setItem(r, c, it)
+        trobades = [f for f in self._rows if f.trobat]
+        amb_volum = any(c.volum_cm3 is not None for f in trobades for c in (f.d, f.e))
+        for c in (6, 7):                          # sense cap volum (p. ex. compartiments), sense columnes buides
+            self.table.setColumnHidden(c, not amb_volum)
+        comp = resum is not None and resum.ruta == "compartiments"
+        for c in (4, 5):                          # els compartiments no tenen grau Mercuri
+            self.table.setColumnHidden(c, comp)
+        sense_grau = any(c.grau is None and c.greix_pct is not None for f in trobades for c in (f.d, f.e))
+        self.grade_note.setVisible(bool(trobades) and sense_grau and not comp)
         self.table.resizeColumnsToContents()
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.table.blockSignals(False)
@@ -293,6 +372,9 @@ class StudyView(QWidget):
             asim = [f.nom for f in resum.files if f.diferencia_pp is not None and abs(f.diferencia_pp) >= 10]
             if asim:
                 parts.append("Asimetria marcada (≥ 10 punts): " + ", ".join(asim) + ".")
+            if resum.no_trobats:
+                parts.append(f"MuscleMap no ha trobat {len(resum.no_trobats)} músculs de la cuixa (al final de la "
+                             "taula, en gris).")
             self.summary.setText(" ".join(parts))
         else:
             self.summary.setText("No hi ha mesures per múscul.")
@@ -302,14 +384,41 @@ class StudyView(QWidget):
         self.plot.setYRange(0, 100, padding=0.02)
         self.plot.setVisible(perfil is not None)
         self.plot_title.setVisible(perfil is not None)
+        self._talls = np.array([], dtype=int)
         if perfil is None:
             return
         talls, d, e = perfil
+        self._talls = np.asarray(talls, dtype=int)
         x = np.asarray(talls) + 1
+        self.plot.addItem(self.slice_line)
+        self._mark_slice(self.viewer.current_slice)
         self.plot.plot(x, d, pen=pg.mkPen(COLOR_D, width=2), symbol="o", symbolSize=5,
                        symbolBrush=COLOR_D, name="Dreta", connect="finite")
         self.plot.plot(x, e, pen=pg.mkPen(COLOR_E, width=2), symbol="o", symbolSize=5,
                        symbolBrush=COLOR_E, name="Esquerra", connect="finite")
+
+    def _absent_row(self, r: int, f) -> None:
+        """Múscul esperat i no trobat: gris, en cursiva i sense dades."""
+        for c in range(len(COLUMNES)):
+            it = QTableWidgetItem(f.nom if c == 0 else ("no trobat" if c in (1, 2) else ""))
+            it.setForeground(QBrush(QColor(140, 140, 140)))
+            fo = it.font()
+            fo.setItalic(True)
+            it.setFont(fo)
+            it.setToolTip(f"{f.nom}: {f.d.motiu or 'no trobat'}. No surt a les mesures ni a l'informe com a resultat.")
+            if c:
+                it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            self.table.setItem(r, c, it)
+
+    def _mark_slice(self, k: int) -> None:
+        if self._talls.size:
+            self.slice_line.setPos(int(k) + 1)
+
+    def _plot_clicked(self, ev) -> None:
+        if not self._talls.size or not self.plot.sceneBoundingRect().contains(ev.scenePos()):
+            return
+        x = self.plot.getPlotItem().vb.mapSceneToView(ev.scenePos()).x() - 1
+        self.viewer.set_slice(int(self._talls[np.argmin(np.abs(self._talls - x))]))
 
     def _row_selected(self) -> None:
         self._show_selected(move=True)
@@ -331,6 +440,10 @@ class StudyView(QWidget):
     def selected_row(self):
         rows = {i.row() for i in self.table.selectedIndexes()}
         return self._rows[min(rows)] if rows else None
+
+
+def _motiu_grau(m: Optional[str]) -> Optional[str]:
+    return None if m is None else MOTIUS_GRAU.get(m, m)
 
 
 __all__ = ["StudyView", "COLUMNES"]
