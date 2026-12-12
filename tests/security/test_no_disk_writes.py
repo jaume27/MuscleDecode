@@ -1,0 +1,176 @@
+"""Test de no escriptura (R1, secció 9.1 «Test de seguretat», 13.1 i regla 5 de Git).
+
+S'executa el pipeline disponible sobre un estudi DICOM **sintètic** en un procés net amb un
+*audit hook* de Python que fa fallar qualsevol escriptura, creació, esborrat o canvi de nom de
+fitxers, fitxers temporals, bases de dades i connexions de xarxa. L'única excepció possible és
+la carpeta autoritzada per a l'informe final (`allowed_dir`), que de moment no fa servir ningú.
+
+També es comprova que les llibreries no activen caches: el procés corre amb un HOME i un
+XDG_CACHE_HOME buits que han de continuar buits, i la carpeta de l'estudi no canvia.
+
+Pipeline cobert ara: `io.list_studies` → `io.read_study` (JPEG Lossless) → `fuse_stations` →
+`run_qc`. Cada rol hi afegeix la seva peça quan arribi a `main`.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
+from typing import Optional
+
+import pytest
+
+ARREL = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ARREL / "tests" / "unit" / "io"))
+
+GUARD = r'''
+import atexit, os, sys
+ALLOWED = {allowed!r}
+WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
+VIOLATIONS = []
+
+def _deny(what):
+    # Es registra i s'avisa per stderr (ja obert) abans de llançar: si una llibreria captura
+    # l'excepció i continua, el procés igualment acabarà amb error.
+    VIOLATIONS.append(what)
+    sys.stderr.write("MUSCLEDECODE_ESCRIPTURA_PROHIBIDA " + what + "\n")
+    raise PermissionError("MUSCLEDECODE_ESCRIPTURA_PROHIBIDA " + what)
+
+@atexit.register
+def _final():
+    if VIOLATIONS:
+        sys.stderr.flush()
+        os._exit(97)
+
+def _allowed(path):
+    if ALLOWED is None or not isinstance(path, (str, bytes, os.PathLike)):
+        return False
+    p = os.path.realpath(os.fsdecode(path))
+    return p == ALLOWED or p.startswith(ALLOWED + os.sep)
+
+def _hook(event, args):
+    if event == "open":
+        path, mode, flags = (list(args) + [None, None, None])[:3]
+        writes = (isinstance(mode, str) and any(c in mode for c in "wax+")) or \
+                 (isinstance(flags, int) and flags & WRITE_FLAGS)
+        if writes and not _allowed(path):
+            _deny(f"open {{path!r}} {{mode!r}} {{flags!r}}")
+    elif event in ("os.mkdir", "os.remove", "os.rmdir", "os.rename", "os.replace", "os.truncate",
+                   "os.link", "os.symlink", "shutil.rmtree", "shutil.copyfile", "shutil.copytree",
+                   "shutil.move", "shutil.make_archive"):
+        if not (args and _allowed(args[0])):
+            _deny(event)
+    elif event in ("tempfile.mkstemp", "tempfile.mkdtemp", "sqlite3.connect", "socket.connect",
+                   "socket.bind", "socket.getaddrinfo", "urllib.Request", "http.client.connect",
+                   "subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "os.fork"):
+        _deny(event)
+'''
+
+
+def run_guarded(body: str, *, study: Path, home: Path, allowed_dir: Optional[Path] = None) -> subprocess.CompletedProcess:
+    """Executa `body` en un procés net: primer els imports, després el hook, després `body`."""
+    allowed = None if allowed_dir is None else os.path.realpath(allowed_dir)
+    code = "\n".join([
+        "import sys",
+        f"sys.path.insert(0, {str(ARREL)!r})",
+        "import numpy as np",
+        "import pydicom, pydicom.pixels",
+        "from muscledecode.io import list_studies, read_study",
+        "from muscledecode.processing.preproc import fuse_stations",
+        "from muscledecode.processing.qc import run_qc",
+        GUARD.format(allowed=allowed),
+        "sys.addaudithook(_hook)",
+        f"STUDY_ROOT = {str(study.parent)!r}",
+        textwrap.dedent(body),
+    ])
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": str(home),
+        "XDG_CACHE_HOME": str(home / ".cache"),
+        "TMPDIR": str(home / "tmp"),
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONNOUSERSITE": "1",
+    }
+    return subprocess.run([sys.executable, "-I", "-B", "-c", code], cwd=home, capture_output=True,
+                          text=True, env=env, timeout=600)
+
+
+def _snapshot(folder: Path) -> dict[str, str]:
+    return {str(p.relative_to(folder)): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(folder.rglob("*")) if p.is_file()}
+
+
+@pytest.fixture(scope="module")
+def synthetic_study(tmp_path_factory):
+    pytest.importorskip("pydicom")
+    from dicom_factory import SeriesSpec, phantom_uint16, write_series
+    from tools.synthetic import make_phantom
+
+    root = tmp_path_factory.mktemp("estudis")
+    img, _, _ = make_phantom(seed=0, shape=(12, 128, 224), sigma_soroll=0.02)
+    ph = phantom_uint16(img)
+    study = root / "cas_sintetic"
+    write_series(study / "pelvis", SeriesSpec(data=ph[:8], step_mm=-8.4, centre_lps=(0, 0, 100), transfer="jpegll"),
+                 seed=1)
+    write_series(study / "cames", SeriesSpec(data=ph[6:], step_mm=-8.4, centre_lps=(0, 0, 100 - 6 * 8.4),
+                                             transfer="jpegll"), seed=2)
+    return study
+
+
+@pytest.fixture
+def home(tmp_path):
+    h = tmp_path / "home"
+    (h / "tmp").mkdir(parents=True)
+    return h
+
+
+PIPELINE = """
+refs = list_studies(STUDY_ROOT)
+study, vols = read_study(refs[0])
+t1 = [v for v in vols.values() if v.series.sequence.value == "T1"]
+fused = fuse_stations(t1, weighted=True)
+qc = run_qc(study.series, vols, fused)
+assert fused.volume.data.shape[0] == 12, fused.volume.data.shape
+print("OK", len(vols), qc.capacitats["grau_t1"])
+"""
+
+
+def test_pipeline_writes_nothing_and_opens_no_network(synthetic_study, home):
+    before = _snapshot(synthetic_study.parent)
+    r = run_guarded(PIPELINE, study=synthetic_study, home=home)
+    assert "MUSCLEDECODE_ESCRIPTURA_PROHIBIDA" not in r.stderr, r.stderr[-3000:]   # ni intents capturats
+    assert r.returncode == 0, r.stderr[-3000:]
+    assert r.stdout.strip().splitlines()[-1] == "OK 2 True"
+    assert _snapshot(synthetic_study.parent) == before          # l'estudi és de només lectura
+    leftovers = [p for p in home.rglob("*") if p.is_file()]
+    assert leftovers == [], f"caches o temporals creats: {leftovers}"
+
+
+@pytest.mark.parametrize("attempt", [
+    "open(STUDY_ROOT + '/fuga.png', 'wb').write(b'x')",
+    "import os; os.close(os.open(STUDY_ROOT + '/fuga', os.O_CREAT | os.O_WRONLY))",
+    "import tempfile; tempfile.NamedTemporaryFile()",
+    "import os; os.mkdir(STUDY_ROOT + '/cache')",
+    "import numpy as np; np.save(STUDY_ROOT + '/mascara.npy', np.zeros(3))",
+    "import socket; socket.create_connection(('127.0.0.1', 9))",
+    # escriptura que algú captura i ignora: el procés ha d'acabar malament igualment
+    "try:\n    open(STUDY_ROOT + '/silenci', 'w')\nexcept Exception:\n    pass",
+])
+def test_guard_catches_writes_and_network(synthetic_study, home, attempt):
+    """Control negatiu: si el hook no funcionés, el test de dalt no demostraria res."""
+    r = run_guarded(attempt, study=synthetic_study, home=home)
+    assert r.returncode != 0 and "MUSCLEDECODE_ESCRIPTURA_PROHIBIDA" in r.stderr, r.stderr[-2000:]
+
+
+def test_only_the_authorized_report_folder_is_writable(synthetic_study, home, tmp_path):
+    informes = tmp_path / "informes"
+    informes.mkdir()
+    ok = run_guarded(f"open({str(informes / 'informe.txt')!r}, 'w').write('informe validat')\nprint('OK')",
+                     study=synthetic_study, home=home, allowed_dir=informes)
+    assert ok.returncode == 0 and ok.stdout.strip() == "OK", ok.stderr[-2000:]
+    ko = run_guarded(f"open({str(tmp_path / 'fora.txt')!r}, 'w')", study=synthetic_study, home=home,
+                     allowed_dir=informes)
+    assert ko.returncode != 0 and "MUSCLEDECODE_ESCRIPTURA_PROHIBIDA" in ko.stderr
