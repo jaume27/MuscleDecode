@@ -26,7 +26,16 @@ class AnalysisProgress:
 
 @dataclass(frozen=True)
 class AnalysisFinished:
+    """`ok` = hi ha resultats utilitzables (`estat` completa o parcial).
+
+    `estat`: completa | parcial | fallida | no_avaluable (JO-8). `pas` i `motiu` diuen on i per què
+    s'ha aturat o què ha quedat pendent; són buits si l'anàlisi és completa.
+    """
+
     ok: bool
+    estat: str = ""
+    pas: str = ""
+    motiu: str = ""
 
 
 @dataclass(frozen=True)

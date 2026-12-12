@@ -130,7 +130,9 @@ class ReviewPresenter(QObject):
     def _on_analyzed(self) -> None:
         s = self.session
         self._fill_volumes(select="fusio_T1")
-        lines = ["Passos de l'anàlisi:"]
+        r = s.resultat or {}
+        lines = [f"Resultat de l'anàlisi: {r.get('estat', '—')}" + (f" ({r['pas']}: {r['motiu']})" if r.get("pas") else ""),
+                 f"Troballes proposades: {len(s.findings)}", "", "Passos de l'anàlisi:"]
         lines += [f"  {st['pas']}: {st['estat']}" + (f" — {st['detall']}" if st["detall"] else "")
                   for st in s.analisi if st["estat"] != "en_curs"]
         if s.qc is not None:
@@ -141,7 +143,7 @@ class ReviewPresenter(QObject):
             lines += [f"No avaluat: {k}" for k in s.qc.no_avaluat]
         self.review.qc_text.setPlainText("\n".join(lines))
         self._set_busy(False)
-        self.statusChanged.emit("Anàlisi acabada")
+        self.statusChanged.emit(f"Anàlisi: {r.get('estat', 'acabada')}")
 
     def _on_error(self, codi: str, missatge: str) -> None:
         if not self.session.is_open:

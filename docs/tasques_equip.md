@@ -297,7 +297,7 @@ Marqueu cada casella quan la PR sigui a `main`.
 - [ ] Esquema oficial de [PS] (JR-6)
 - [x] Signes (trefoil)
 - [ ] Contractes H1–H3 verificats (JR-9)
-- [ ] Estats finals i errors visibles (JO-8)
+- [x] Estats finals i errors visibles (JO-8)
 - [ ] `RunAnalysis` de punta a punta (JO-1)
 
 **Revisió i informe**

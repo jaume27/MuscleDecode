@@ -25,6 +25,9 @@ class OpenStudy:
         s.study = res.study
         s.volumes.update(res.volumes)
         s.masks.update(res.anotacions)
+        s.anotacions.update(res.anotacions)
+        s.referencies_expertes.update(res.referencies)
+        s.geometria_referencies = res.geometria_referencies
         s.incidencies_lectura.extend(res.incidencies)
         s.series_repetides.extend(res.series_repetides)
         s.audit.append(AuditEntry("obrir_estudi", f"{res.study.id_pseudonim}: {len(res.volumes)} sèries"))

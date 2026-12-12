@@ -68,7 +68,9 @@ def test_open_analyze_contours_and_close(qapp, win):
     assert win.review.volume_combo.currentText() == "fusio_T1"
     assert win.progress.value() == 100
     txt = win.review.qc_text.toPlainText()
-    assert "grau_t1: sí" in txt and "segmentacio: pendent" in txt
+    assert "grau_t1: sí" in txt and "segmentacio: fet" in txt     # JO-1: contorns importats amb ExpertImportSegmenter
+    assert win.session.resultat["estat"] in ("completa", "parcial")
+    assert f"Resultat de l'anàlisi: {win.session.resultat['estat']}" in txt
     win.review.viewer.set_slice(6)
     ov = win.review.viewer.overlay_array()
     assert ov is not None and (ov[..., 3] > 0).sum() > 100

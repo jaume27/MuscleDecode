@@ -19,12 +19,12 @@ ui ──ordres──► OpenStudy · RunAnalysis · CloseStudy ──► io.ope
 | Cas d'ús | Què fa |
 |---|---|
 | `OpenStudy(session, bus).execute(ref)` | 1. Tanca l'estudi anterior, si n'hi ha.<br>2. Llegeix amb `io.open_any`, que serveix tant per a una carpeta DICOM com per a un estudi sintètic.<br>3. Omple `volumes`, `masks` (només les anotacions de les fonts sintètiques o expertes), `incidencies_lectura` i `series_repetides`.<br>4. Publica `StudyOpened`.<br>Si la lectura falla, la sessió queda buida. |
-| `RunAnalysis(session, bus, config).execute(progress)` | 1. Fusiona les estacions de cada seqüència: les ponderades amb `weighted=True`, i FF i T2 amb `weighted=False` (5.3).<br>2. Porta les màscares a la graella del T1 fusionat amb el veí més proper.<br>3. Passa el QC.<br>4. Marca com a **`pendent`** N4, segmentació, quantificació i fingerprint: no són a `main` i no s'inventen resultats.<br>Un error de fusió (p. ex. `Z_REINICIA`) queda com a pas amb estat `error` i l'anàlisi continua, sense petar. |
+| `RunAnalysis(session, bus, config, etapes).execute(progress)` | **Cadena de la Ruta B (JO-1)**, en aquest ordre:<br>1. Fusió de cada seqüència (`fusio_<SEQ>`).<br>2. `segmentacio`: `ExpertImportSegmenter` amb els contorns i les referències de la sessió. Va abans del QC perquè el QC fa servir les màscares i les referències (com a `docs/r2_segmentacio.md`).<br>3. `qc`.<br>4. `n4` (PO-4).<br>5. `intensitat_relativa` (H1).<br>6. `observacions` (H2).<br>7. `escales` (H2).<br>8. `fingerprint` (H3; si la validació falla, no hi ha informe).<br>9. `signes`.<br>10. `troballes` → `session.fingerprint`, `session.findings`.<br>Les peces dels altres rols les busca `app/usecases/etapes.py` pel nom de la secció 3 de `docs/tasques_equip.md`. Si encara no són a `main`, el pas i els que en depenen queden **`pendent`** amb el motiu: mai un resultat inventat.<br>**Estat final (JO-8)** a `session.resultat` i a `AnalysisFinished(ok, estat, pas, motiu)`: `completa`, `parcial` (passos pendents, o un error en una seqüència que no és T1), `fallida` (el pas i el motiu) o `no_avaluable` (sense T1, error d'orientació o `grau_t1` no avaluable). Abans de començar es descarten tots els resultats anteriors, i amb `fallida` o `no_avaluable` no es conserva cap troballa ni fingerprint. |
 | `CloseStudy(session, bus).execute()` | `Session.clear()` buida tots els contenidors in situ (qui en guardés una referència tampoc hi troba res) i publica `StudyClosed`. |
 
 **Configuració:** `config/default.yaml` es llegeix sense escriure res. El SHA-256 es calcula sobre els octets del fitxer i queda a l'auditoria de cada anàlisi, i més endavant anirà a `proveniencia` [PS]. Les seccions `qc` i `fusio` només accepten claus que existeixin al codi de R2: una errada tipogràfica dona `ConfigError` en lloc de quedar ignorada. Un test comprova que els valors coincideixen amb `DEFAULT_QC_PARAMS`.
 
-**Font sintètica** (`io/sources/synthetic.py`, carpeta de R1 segons 7.2): talla el fantoma de R3 en dues estacions que se solapen, amb guanys diferents, i les lliura amb el mateix contracte que `read_study` (RAS+, `float32`, de només lectura, pseudònims). Les màscares de veritat hi van com a anotacions amb `font="expert"` (P8). Serveix per a la demo i per als tests, sense cap fitxer.
+**Font sintètica** (`io/sources/synthetic.py`, carpeta de R1 segons 7.2): talla el fantoma de R3 en dues estacions que se solapen, amb guanys diferents, i les lliura amb el mateix contracte que `read_study` (RAS+, `float32`, de només lectura, pseudònims). Les màscares de veritat hi van com a anotacions amb `font="expert"` (P8). Les referències de veritat (`greix_subcutani`, `fons`, `femur`, `cos`…) hi van com a `StudyReadResult.referencies`, amb la seva geometria: la segmentació les porta al volum i les fa servir Ĩ (PO-2, H1). Serveix per a la demo i per als tests, sense cap fitxer.
 
 ## 3. Arquitectura i fitxers
 
@@ -34,6 +34,7 @@ muscledecode/app/
   events.py           EventBus, StudyOpened, StudyClosed, AnalysisProgress, AnalysisFinished, FindingUpdated, ReportReady
   config.py           Config, load_config, ConfigError, DEFAULT_CONFIG_PATH
   usecases/           open_study.py · run_analysis.py · close_study.py
+                      etapes.py (peces de R2 i R3 que endolla RunAnalysis; None = pendent)
 muscledecode/io/sources/
   synthetic.py        SyntheticStudyRef, synthetic_ref, read_synthetic
   dicom_folder.py     open_any (despatx per tipus de referència)
@@ -63,6 +64,8 @@ python -m pytest tests/unit/app tests/security -q
 
 ## 5. Limitacions i rendiment
 
+- **Avui a `main`** (sense H1 ni H2), l'estudi sintètic acaba `parcial`: fusió, segmentació i QC fets; N4, Ĩ, observacions, escales, fingerprint, signes i troballes pendents. Amb funcions falses als tests (`tests/unit/app/test_app_core.py`), la cadena genera un fingerprint vàlid i troballes «proposada».
+- `observacions_regions` necessita `quantificacio.focus_min_mm2` a la configuració (D2, valor sense font): fins que el Jaume no hi afegeixi la seva secció, el pas queda pendent. `escales_t1` rep la secció `grading` de la configuració com a llindars: ⚠ cal confirmar-ho amb el Jaume (contracte H2).
 - Falten els casos d'ús que depenen de peces que encara no existeixen:
   - `EditContour` depèn de la segmentació (R2);
   - `ApplyDecision`, `ComparePatterns` i `BuildReport` depenen de la revisió, el Motor 2 i l'informe (R4);

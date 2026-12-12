@@ -73,6 +73,8 @@ class StudyReadResult:
     fitxers_llegits: int = 0
     fitxers_ignorats: int = 0                    # no DICOM, DICOMDIR, informes…
     anotacions: dict[str, Any] = field(default_factory=dict)   # id_regio → MuscleMask (només fonts sintètiques/expertes)
+    referencies: dict[str, Any] = field(default_factory=dict)  # nom → màscara bool (greix_subcutani, fons…), si la font en té
+    geometria_referencies: Any = None                          # Geometry de `referencies` (obligatòria si n'hi ha)
 
 
 # ---------------------------------------------------------------------------------------------

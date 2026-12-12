@@ -1,6 +1,7 @@
 """`app`: sessió, bus d'esdeveniments, configuració i casos d'ús (sense Qt, dades sintètiques)."""
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import sys
 from pathlib import Path
@@ -23,7 +24,14 @@ from muscledecode.app import (
 )
 from muscledecode.app.config import DEFAULT_CONFIG_PATH
 from tools.subproces_net import executa_python_net
-from muscledecode.app.usecases.run_analysis import PENDING_STEPS, AnalysisError, validated_sections
+from muscledecode.app.usecases.run_analysis import CADENA, AnalysisError, validated_sections
+from muscledecode.app.usecases.etapes import Etapes, _opcional
+from muscledecode.app.config import Config
+from muscledecode.model.types import (Estat, EvidenciaVisual, Mesura, MuscleId, RegionObservation,
+                                      SequenceClass, ValorEscala)
+from muscledecode.model.validate import validate_fingerprint
+from muscledecode.processing.preproc import fuse_stations
+from muscledecode.processing.segmentation import ExpertImportSegmenter
 from muscledecode.io import StudyReadError, StudyRef, synthetic_ref
 from muscledecode.processing.qc.report import DEFAULT_QC_PARAMS
 
@@ -135,25 +143,183 @@ def test_close_study_empties_and_only_publishes_if_open(app_ctx):
     assert not s.is_open and isinstance(rec.events[-1], StudyClosed)
 
 
-# --- anàlisi -------------------------------------------------------------------------------------
+# --- anàlisi (JO-1 i JO-8) -----------------------------------------------------------------------
+#
+# `Etapes` amb funcions falses (secció 1.4 de docs/tasques_equip.md): proven la integració de la
+# cadena abans que H1 (Pol) i H2 (Jaume) siguin a main. Les falses retornen objectes reals de
+# `muscledecode.model`, de manera que el fingerprint de R4 els valida de debò.
 
-def test_run_analysis_on_synthetic_study(app_ctx):
+def _nomes_segmentacio():
+    """Les peces que hi ha avui a main per a la cadena: només la segmentació d'en Pol."""
+    return Etapes(segmentador=ExpertImportSegmenter())
+
+
+def _config_amb(**seccions):
+    base = load_config()
+    data = {k: v for k, v in base.data.items()}
+    data.update(seccions)
+    return Config(data=data, sha256=base.sha256)
+
+
+def _rel_falsa(vol, referencies):
+    """H1 falsa: comprova el contracte (claus de referència, mateixa graella) i retorna el volum."""
+    assert set(referencies) == {"greix_subcutani", "fons"}
+    assert all(np.asarray(r).shape == vol.data.shape for r in referencies.values())
+    return dataclasses.replace(vol, es_original=False, transformacions=list(vol.transformacions) + ["relativa_falsa"])
+
+
+def _observacions_falses(rel, masks, *, focus_min_mm2, **_):
+    """H2 falsa: una RegionObservation per màscara, amb una fracció fictícia (20 %)."""
+    out = {}
+    for rid, m in masks.items():
+        ks = np.flatnonzero(np.asarray(m.data).any(axis=(1, 2)))
+        tall = int(ks[len(ks) // 2]) if ks.size else 0
+        out[rid] = RegionObservation(
+            muscle=m.muscle, segmentacio=m,
+            mesures={"fraccio_area_greix_t1": Mesura(Estat.AVALUABLE, 20.0, "%", capa="semiquantitativa",
+                                                      sequencia=SequenceClass.T1, origen="motor1")},
+            escales={}, distribucio={}, contralateral={}, etiquetes_morfologiques=[],
+            localitzacio={"tall_index": tall},
+            evidencia_visual=[EvidenciaVisual(rid, tall, (0.0, 0.0, 0.0), m.etiqueta_mascara)],
+        )
+    return out
+
+
+def _escales_falses(mesures, llindars):
+    return {"mercuri_intern_0_5": ValorEscala("mercuri_intern_0_5", Estat.AVALUABLE, 1, origen_llindars="publicat",
+                                              derivat_de=["fraccio_area_greix_t1"], origen="motor1")}
+
+
+def _cadena_falsa(**over):
+    kw = dict(segmentador=ExpertImportSegmenter(), intensitat_relativa=_rel_falsa,
+              observacions_regions=_observacions_falses, escales_t1=_escales_falses)
+    kw.update(over)
+    return Etapes(**kw)
+
+
+CONFIG_FOCUS = {"quantificacio": {"focus_min_mm2": 4.0}}
+
+
+def test_run_analysis_on_synthetic_study_with_todays_main(app_ctx):
     s, b, rec = app_ctx
     OpenStudy(s, b).execute(synthetic_ref())
     originals = {k: np.asarray(v.data).copy() for k, v in s.volumes.items()}
     seen = []
-    RunAnalysis(s, b).execute(seen.append)
+    RunAnalysis(s, b, etapes=_nomes_segmentacio()).execute(seen.append)
     fused = s.derived["fusio_T1"]
     assert fused.data.shape == (14, 128, 224) and not fused.es_original
-    assert all(np.asarray(m.data).shape == fused.data.shape for m in s.masks.values())
+    assert len(s.masks) == 16 and all(np.asarray(m.data).shape == fused.data.shape for m in s.masks.values())
+    assert {"greix_subcutani", "fons"} <= set(s.referencies)          # PO-2: referències del fantoma
     assert s.qc is not None and s.qc.capacitats["grau_t1"] is True
+    estats = {st["pas"]: st["estat"] for st in s.analisi}
+    assert [estats[p] for p in ("fusio_T1", "segmentacio", "qc")] == ["fet"] * 3
+    assert all(estats[p] == "pendent" for p in CADENA[2:])            # n4 … troballes
     pct = [e.percent for e in seen]
     assert pct == sorted(pct) and pct[-1] == 100.0
-    assert [st["pas"] for st in s.analisi if st["estat"] == "pendent"] == list(PENDING_STEPS)
-    assert isinstance(rec.events[-1], AnalysisFinished) and rec.events[-1].ok
-    assert "sha256=" in s.audit[-1].detall
+    assert s.resultat["estat"] == "parcial" and s.resultat["pas"] == "n4"
+    fin = rec.events[-1]
+    assert isinstance(fin, AnalysisFinished) and fin.ok and fin.estat == "parcial"
+    assert s.fingerprint is None and s.findings == {}                 # cap resultat inventat
+    assert "sha256=" in s.audit[-1].detall and "estat=parcial" in s.audit[-1].detall
     for k, v in s.volumes.items():                       # els originals no es toquen
         np.testing.assert_array_equal(np.asarray(v.data), originals[k])
+
+
+def test_default_stages_run_whatever_is_on_main(app_ctx):
+    s, b, rec = app_ctx
+    OpenStudy(s, b).execute(synthetic_ref())
+    RunAnalysis(s, b).execute()                          # etapes_de_main(): el que hi hagi avui
+    assert rec.events[-1].ok and s.resultat["estat"] in ("completa", "parcial")
+
+
+def test_full_chain_with_fake_stages_gives_valid_fingerprint_and_findings(app_ctx):
+    s, b, rec = app_ctx
+    OpenStudy(s, b).execute(synthetic_ref())
+    RunAnalysis(s, b, _config_amb(**CONFIG_FOCUS), etapes=_cadena_falsa()).execute()
+    pendents = [st for st in s.analisi if st["estat"] != "fet"]
+    assert [st["pas"] for st in pendents] == ["n4"]      # N4 (PO-4) és l'única peça que falta
+    assert s.resultat["estat"] == "parcial"
+    validate_fingerprint(s.fingerprint)                  # el JSON compleix el contracte de R4
+    assert len(s.fingerprint["regions"]) == 16 and len(s.regions) == 16
+    assert all(r.escales["mercuri_intern_0_5"].valor == 1 for r in s.regions.values())
+    assert s.findings and all(f.estat == "proposada" for f in s.findings.values())
+    assert all(f.id == k for k, f in s.findings.items())
+    assert rec.events[-1] == AnalysisFinished(ok=True, estat="parcial", pas="n4",
+                                              motiu="1 passos sense fer: n4")
+
+
+def test_complete_when_every_stage_exists(app_ctx):
+    s, b, rec = app_ctx
+    OpenStudy(s, b).execute(synthetic_ref())
+    n4_fals = lambda vol, mask, **p: dataclasses.replace(vol, es_original=False)  # noqa: E731
+    RunAnalysis(s, b, _config_amb(**CONFIG_FOCUS), etapes=_cadena_falsa(n4_correct=n4_fals)).execute()
+    assert s.resultat == {"estat": "completa", "pas": "", "motiu": ""}
+    assert "n4_T1" in s.derived and rec.events[-1].estat == "completa"
+
+
+def test_failed_stage_is_reported_and_previous_results_are_discarded(app_ctx):
+    s, b, rec = app_ctx
+    OpenStudy(s, b).execute(synthetic_ref())
+    cfg = _config_amb(**CONFIG_FOCUS)
+    RunAnalysis(s, b, cfg, etapes=_cadena_falsa()).execute()
+    assert s.findings and s.fingerprint is not None
+
+    def h2_que_peta(*a, **k):
+        raise RuntimeError("GMM sense convergència")
+    RunAnalysis(s, b, cfg, etapes=_cadena_falsa(observacions_regions=h2_que_peta)).execute()
+    assert s.resultat["estat"] == "fallida" and s.resultat["pas"] == "observacions"
+    assert "GMM sense convergència" in s.resultat["motiu"]
+    assert s.findings == {} and s.fingerprint is None and s.regions == {}   # res d'abans
+    fin = rec.events[-1]
+    assert not fin.ok and fin.estat == "fallida" and fin.pas == "observacions"
+    assert next(st for st in s.analisi if st["pas"] == "observacions")["estat"] == "error"
+
+
+def test_invalid_fingerprint_fails_closed(app_ctx):
+    s, b, _ = app_ctx
+    OpenStudy(s, b).execute(synthetic_ref())
+
+    def h2_muscul_inventat(rel, masks, **k):         # un múscul que no és a la taula d'etiquetes (L3)
+        obs = _observacions_falses(rel, masks, **k)
+        rid, o = next(iter(obs.items()))
+        mid = MuscleId("cuixa", "muscul_inventat", o.muscle.lateralitat)
+        m = dataclasses.replace(o.segmentacio, muscle=mid)
+        obs[rid] = dataclasses.replace(o, muscle=mid, segmentacio=m, evidencia_visual=[
+            dataclasses.replace(o.evidencia_visual[0], id_regio=mid.id_regio)])
+        return obs
+    RunAnalysis(s, b, _config_amb(**CONFIG_FOCUS), etapes=_cadena_falsa(observacions_regions=h2_muscul_inventat)).execute()
+    assert s.resultat["estat"] == "fallida" and s.resultat["pas"] == "fingerprint"   # falla en tancat
+    assert s.fingerprint is None and s.findings == {}
+
+
+def test_missing_focus_setting_leaves_measures_pending(app_ctx):
+    s, b, _ = app_ctx
+    OpenStudy(s, b).execute(synthetic_ref())
+    RunAnalysis(s, b, etapes=_cadena_falsa()).execute()          # configuració sense focus_min_mm2
+    obs = next(st for st in s.analisi if st["pas"] == "observacions")
+    assert obs["estat"] == "pendent" and "focus_min_mm2" in obs["detall"]
+    assert s.resultat["estat"] == "parcial" and s.fingerprint is None
+
+
+def test_study_without_annotations_is_partial(app_ctx):
+    s, b, _ = app_ctx
+    OpenStudy(s, b).execute(synthetic_ref())
+    s.anotacions.clear()
+    s.masks.clear()
+    RunAnalysis(s, b, etapes=_nomes_segmentacio()).execute()
+    seg = next(st for st in s.analisi if st["pas"] == "segmentacio")
+    assert seg["estat"] == "pendent" and "PO-5" in seg["detall"]
+    assert s.qc is not None and s.resultat["estat"] == "parcial" and s.masks == {}
+
+
+def test_study_without_t1_is_not_evaluable(app_ctx):
+    s, b, rec = app_ctx
+    OpenStudy(s, b).execute(synthetic_ref())
+    for k, v in list(s.volumes.items()):                 # el mateix estudi, però declarat com a STIR
+        s.volumes[k] = dataclasses.replace(v, series=dataclasses.replace(v.series, sequence=SequenceClass.STIR))
+    RunAnalysis(s, b, etapes=_nomes_segmentacio()).execute()
+    assert s.resultat["estat"] == "no_avaluable" and s.resultat["pas"] == "lectura"
+    assert not rec.events[-1].ok and s.findings == {}
 
 
 def test_analysis_without_study_is_refused(app_ctx):
@@ -162,7 +328,7 @@ def test_analysis_without_study_is_refused(app_ctx):
         RunAnalysis(s, b).execute()
 
 
-def test_z_restart_study_reports_error_without_crashing(app_ctx, tmp_path):
+def test_z_restart_study_reports_failure_without_crashing(app_ctx, tmp_path):
     pytest.importorskip("pydicom")
     sys.path.insert(0, str(ARREL / "tests" / "unit" / "io"))
     from dicom_factory import SeriesSpec, phantom_uint16, write_series
@@ -176,7 +342,15 @@ def test_z_restart_study_reports_error_without_crashing(app_ctx, tmp_path):
     RunAnalysis(s, b).execute()
     fusio = next(st for st in s.analisi if st["pas"] == "fusio_T1" and st["estat"] == "error")
     assert fusio["detall"].startswith("Z_REINICIA")
-    assert s.qc is None and rec.events[-1] == AnalysisFinished(ok=False)
+    fin = rec.events[-1]
+    assert s.qc is None and not fin.ok and fin.estat == "fallida" and fin.pas == "fusio_T1"
+    assert fin.motiu.startswith("Z_REINICIA") and s.findings == {}
+
+
+def test_optional_stage_lookup():
+    assert _opcional("muscledecode.no_existeix", "x") is None                        # mòdul encara no fet
+    assert _opcional("muscledecode.processing.preproc", "funcio_que_no_hi_es") is None
+    assert _opcional("muscledecode.processing.preproc", "fuse_stations") is fuse_stations
 
 
 def test_app_does_not_import_qt():
