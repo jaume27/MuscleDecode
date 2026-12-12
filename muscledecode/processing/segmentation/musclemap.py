@@ -247,6 +247,6 @@ def crea_segmentador_musclemap(model_pth: str | Path, *, estacions: Iterable[str
     if not musc:
         raise SegmentationError("TAULA_ETIQUETES", f"el model no té músculs de {sorted(set(estacions))}")
     inferencia = MuscleMapInferencia(pth, cfg, dispositiu=dispositiu, solapament=solapament)
-    versio = str(cfg.get("version") or cfg.get("model_version") or pth.parent.name)
+    versio = str(cfg.get("version") or cfg["model"].get("version") or cfg.get("model_version") or pth.parent.name)
     meta = {"nom": f"MuscleMap ({pth.stem})", "versio": versio, "llicencia": LLICENCIA, "hash_pesos": f"sha256:{h}"}
     return LabelMapSegmenter(inferencia, musc, meta, taula_referencies=refs, etiquetes_ignorades=ign)

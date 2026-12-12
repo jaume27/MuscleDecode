@@ -5,7 +5,7 @@ import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Mapping
+from typing import Any, Mapping, Optional
 
 _PACKAGE = Path(__file__).resolve().parents[1]
 DEFAULT_CONFIG_PATH = _PACKAGE / "_defaults" / "default.yaml"
@@ -38,15 +38,43 @@ def _freeze(obj: Any) -> Any:
     return obj
 
 
-def load_config(path: Path = DEFAULT_CONFIG_PATH) -> Config:
-    """Llegeix el YAML (només lectura). Falla en tancat si no és un diccionari."""
+def _llegeix(path: Path) -> tuple[bytes, dict]:
     import yaml
 
-    raw = Path(path).read_bytes()
+    try:
+        raw = Path(path).read_bytes()
+    except OSError as exc:
+        raise ConfigError(f"no es pot llegir la configuració: {exc.strerror or exc}") from None
     try:
         data = yaml.safe_load(raw)
     except yaml.YAMLError as exc:
         raise ConfigError(f"YAML invàlid: {exc}") from None
     if not isinstance(data, dict):
         raise ConfigError("la configuració ha de ser un diccionari YAML")
-    return Config(data=_freeze(data), sha256=hashlib.sha256(raw).hexdigest())
+    return raw, data
+
+
+def load_config(path: Path = DEFAULT_CONFIG_PATH, local: Optional[Path] = None) -> Config:
+    """Llegeix el YAML (només lectura). Falla en tancat si no és un diccionari.
+
+    ``local``: fitxer propi de l'ordinador (``--config``), fora del repositori, amb només les seccions
+    que canvien (p. ex. ``musclemap`` amb la ruta dels pesos). Cada secció del fitxer local se superposa,
+    clau a clau, a la de ``path``. Una secció que no existeix a ``path`` és un error: així una errada
+    tipogràfica no queda ignorada. El SHA-256 cobreix tots dos fitxers.
+    """
+    raw, data = _llegeix(path)
+    if local is None:
+        return Config(data=_freeze(data), sha256=hashlib.sha256(raw).hexdigest())
+    raw_local, extra = _llegeix(local)
+    desconegudes = sorted(set(extra) - set(data))
+    if desconegudes:
+        raise ConfigError(f"seccions desconegudes a la configuració local: {desconegudes}")
+    for k, v in extra.items():
+        if isinstance(data[k], dict) and isinstance(v, dict):
+            data[k] = {**data[k], **v}
+        elif isinstance(data[k], dict) != isinstance(v, dict):
+            raise ConfigError(f"la secció «{k}» de la configuració local ha de tenir el mateix tipus")
+        else:
+            data[k] = v
+    h = hashlib.sha256(raw + b"\n# --- configuracio local ---\n" + raw_local).hexdigest()
+    return Config(data=_freeze(data), sha256=h)

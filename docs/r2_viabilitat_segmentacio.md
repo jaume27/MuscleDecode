@@ -161,3 +161,20 @@ Feta amb el vistiplau de Joan, propietari d'`app/`, `ui/` i `config/`.
 - **Proves:**
   - `tests/unit/app/test_app_musclemap.py`: configuració, disponibilitat, anàlisi completa amb un segmentador fals, sense model i tancar l'estudi.
   - `tests/unit/ui/test_ui_musclemap.py`: el botó surt o no segons la configuració i els contorns; el clic, el títol i el retorn a **Analitzar**.
+
+### 7.2 Prova amb els pesos reals i configuració local
+
+- **Pesos:** MuscleMap de cos sencer 1.4 (Zenodo 10.5281/zenodo.21929873, MIT). Són un `.pth` de 104.884.148 octets i un `.json`; les MD5 coincideixen amb les de Zenodo. Es guarden **fora del repositori** i no van mai a Git.
+- **El `.json` real passa `carrega_config`:**
+  - UNet 2D amb canals 64–1024, `LeakyReLU`, normalització d'instància, 114 sortides;
+  - `roi_size` 256 × 256 i `pix_dim` [1, 1, −1];
+  - 113 etiquetes: 26 músculs de cuixa, fèmur i ròtula com a referències, i la resta s'ignora.
+  - La versió es llegeix de `model.version`.
+- **Configuració local:** `python -m muscledecode.ui.main --config FITXER`. El fitxer porta només les seccions que canvien, que se superposen clau a clau a `config/default.yaml`. Una secció desconeguda és un error, i el SHA-256 de proveniència cobreix tots dos fitxers.
+- **Execució real** (CPU, estudi sintètic `sintetic_07`, 14 talls de 128 × 224):
+  - l'anàlisi sencera triga 9,8 s i arriba a `completa`;
+  - l'auditoria registra model, versió 1.4, llicència MIT i hash;
+  - sobre el fantoma, que és un dibuix esquemàtic i no una cuixa real, MuscleMap gairebé no hi reconeix res: una sola màscara de 3 vòxels.
+- **Pendent:**
+  - **Qualitat:** només es pot valorar amb imatges reals, dins l'entorn autoritzat.
+  - **Mida mínima de màscara:** falta decidir si cal fixar-ne una abans de mesurar.
