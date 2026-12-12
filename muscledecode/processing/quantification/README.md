@@ -189,3 +189,58 @@ python -m pytest -q tests/unit/quantification/test_compartments_morphometry.py
 ## Tests
 
 `tests/unit/quantification/`: `test_gmm1d.py` (EM, scikit-learn, BIC, mitjana fixa, variància comuna), `test_fat_t1_api.py` (contracte, validació, `no_avaluable`, immutabilitat), `test_fat_t1_metodes.py` (resultats exactes a mà, MidGrey, focus), `test_fat_t1_fantoma.py` (exactitud, patrons, gradients, errors de contorn), `test_fat_t1_seguretat.py` (no escriu ni obre la xarxa), `test_integracio_r2_r3.py` (fusió i QC del Pol + greix T1).
+
+## JA-13 · Fracció d'àrea de greix T1 per compartiment de cuixa
+
+Després de validar l'orientació i el QC, cal passar el volum T1 corregit i la segmentació a la mateixa graella.
+
+```python
+from muscledecode.processing.quantification.compartment_fat import greix_t1_compartiments
+
+resultats = greix_t1_compartiments(
+    t1, segmentacio,
+    exclusions_qc=qc.mascares_exclusio,
+    exclusions_per_regio=exclusions_locals,
+)
+dreta = resultats["cuixa.compartiment_anterior.D"]
+mesura = dreta.fraccio_area_greix_t1
+```
+
+- Amb PO-9, si s'ha segmentat un retall, cal reinserir-lo amb `reinsereix_resultat` abans de passar el T1 complet. Es respecten l'interval inclusiu i les omissions amb índexs absoluts. Sense interval es considera tot el volum.
+- `exclusions_qc` conté màscares booleanes, com ara `buits_material`. S'apliquen al fons i al greix subcutani abans de normalitzar cada tall i als compartiments abans de l'ajust conjunt. `exclusions_locals` és un diccionari opcional de regió a tall i motiu, per exemple `{"cuixa.compartiment_anterior.D": {3: "truncament"}}`. La connexió amb el QC regional de PO-12 i la interfície correspon a la integració posterior.
+- `percentatge_per_tall` conserva els zeros mesurats. Un tall sense resultat té `None` i el motiu a `omissions`. La cobertura és el nombre de talls amb percentatge dividit pel nombre de talls seleccionats. `voxels_per_tall` compta els vòxels aptes abans de l'ajust. Sense convergència, la mesura queda sense valor encara que hi hagi vòxels aptes.
+- L'ajust GMM de dos components es comparteix entre les regions avaluables. Cada percentatge global es pondera per àrea vàlida. Amb 20 de 50 píxels i 80 de 100 píxels, el resultat és 100 de 150, un 66,67 %. El mètode, els paràmetres, els talls vàlids i el denominador (`n_voxels_aptes`) queden registrats a la mesura.
+- Cal mostrar **fracció d'àrea de greix T1 estimada del compartiment (%)**, la cobertura i `mesura.parametres["limitacio"]`. Pot incloure greix intermuscular. No s'ha d'interpretar com a PDFF ni atribuir a un múscul individual.
+- Mentre Q2 estigui pendent, `focus_min_mm2="pendent"` permet calcular la fracció i deixa les dues mesures de focus sense avaluar. Amb una fracció vàlida, el motiu és `LLINDAR_NO_CALIBRAT`. Es manté el comportament anterior amb llindars numèrics. El llindar de la demo es reserva als fantomes.
+
+Les proves sintètiques són a `tests/unit/quantification/test_compartment_fat.py`.
+
+## JA-14 · Comparació bilateral per compartiment
+
+`asimetria_compartiment` rep el nom del compartiment (`anterior`, `medial` o `posterior`) i dos diccionaris per identificador de regió amb els resultats de JA-12 i JA-13. Cal obtenir-los sobre la mateixa graella, sessió i revisió dels contorns. JA-14 comprova els afins RAS i la coincidència dels paràmetres de l'ajust conjunt T1. La comprovació de la revisió correspon a qui prepara C2.
+
+```python
+from muscledecode.processing.quantification.asymmetry import asimetria_compartiment
+
+# A la integració amb PO-12, primer i ultim són índexs absoluts inclusius.
+from muscledecode.processing.qc import efectes_compartiments
+
+qc_parelles = {
+    rid: efectes_compartiments(qcc, rid, primer, ultim)["asimetria"]
+    for rid in segmentacio.masks
+}
+bilateral = asimetria_compartiment("anterior", morfometria, greix, qc_asimetria=qc_parelles)
+```
+
+Per a proves aïllades es pot ometre `qc_asimetria`. En aquest cas només es comproven els bloquejos i les exclusions que ja porten JA-12 i JA-13. En integrar PO-12, cal passar la fila d'asimetria dels dos costats. Una fila absent o amb efecte `bloqueja` impedeix les dues comparacions. Els avisos queden a `parametres["qc_asimetria"]`. Les exclusions parcials per tall s'han d'haver aplicat a les mesures d'entrada.
+
+| Mesura | Talls emprats i càlcul | Exemple |
+|---|---|---|
+| `index_asimetria_volum` | Als talls comuns amb àrea, recalcular els cm³ de cada costat amb el pas de graella. Cal un interval continu permès pel QC i sense unions estimades internes. Aplicar `100 × (D − E) / ((D + E) / 2)`. | 12 i 8 cm³ donen +40 %. |
+| `delta_greix_pp` | Als talls comuns amb greix T1 vàlid, ponderar els percentatges de cada costat pels seus vòxels aptes, mantenint l'ajust conjunt. Cal assolir el mínim de vòxels a cada costat. Restar E de D. | 30 % i 20 % donen +10 punts percentuals. |
+
+Cada `Mesura` registra `talls_valids_d`, `talls_valids_e`, `talls_comuns` i `talls_emprats` amb índexs absoluts des de zero. Per exemple, si D té els talls 0–2 i E els talls 1–3, es comparen només 1–2. Els valors recalculats `valor_d` i `valor_e` es refereixen a aquesta intersecció. No substitueixen els totals de cada costat. Si falta un costat, el denominador és invàlid o la comparació està bloquejada, el valor és nul amb motiu i la llista de talls emprats queda buida.
+
+El signe positiu indica un valor més alt a la dreta del pacient. El greix T1 pot incloure greix intermuscular. No s'assigna rellevància a les diferències sense incertesa validada.
+
+Proves amb dades sintètiques a `tests/unit/quantification/test_compartment_asymmetry.py`.

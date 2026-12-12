@@ -217,8 +217,9 @@ def _valida_parametres(metode, abast, ancorar_greix, focus_min_mm2, connectivita
         raise ValueError(f"abast desconegut {abast!r}; vàlids: {ABASTS}")
     if not isinstance(ancorar_greix, bool):
         raise ValueError("ancorar_greix ha de ser bool")
-    if focus_min_mm2 is None or not math.isfinite(focus_min_mm2) or focus_min_mm2 < 0:
-        raise ValueError("focus_min_mm2 és obligatori i ha de ser ≥ 0 (no té valor per defecte)")
+    if focus_min_mm2 != "pendent" and (
+            focus_min_mm2 is None or not math.isfinite(focus_min_mm2) or focus_min_mm2 < 0):
+        raise ValueError("focus_min_mm2 ha de ser ≥ 0 o 'pendent'")
     if connectivitat_focus not in (4, 8):
         raise ValueError("connectivitat_focus ha de ser 4 o 8")
     if isinstance(focus_min_mm2, bool):
@@ -305,7 +306,7 @@ def _focus(fat2d_per_tall: np.ndarray, area_px: float, focus_min_mm2: float, con
 # API pública
 # ---------------------------------------------------------------------------
 def fat_t1(rel: ImageVolume, mask: MuscleMask, metode: Metode = "gmm2", *,
-           focus_min_mm2: float,
+           focus_min_mm2: float | Literal["pendent"],
            abast: Abast = "muscul", ancorar_greix: bool = False, variancia_comuna: bool = False,
            ajust: Optional[AjustT1] = None,
            llindar: Optional[float] = None,
@@ -317,7 +318,8 @@ def fat_t1(rel: ImageVolume, mask: MuscleMask, metode: Metode = "gmm2", *,
     """Quantifica el greix en T1 d'un múscul. Vegeu el docstring del mòdul.
 
     `abast="conjunt"` necessita `ajust` (de `ajusta_gmm_t1` sobre totes les màscares);
-    normalment es fa servir a través de `fat_t1_tots`.
+    normalment es fa servir a través de fat_t1_tots.
+    Amb focus_min_mm2="pendent" s'omet el recompte i es manté la fracció T1.
     """
     _valida_parametres(metode, abast, ancorar_greix, focus_min_mm2, connectivitat_focus, min_voxels,
                        llindar, radi_mm, constant_c, finestra, nbins, mu_muscul)
@@ -433,31 +435,39 @@ def fat_t1(rel: ImageVolume, mask: MuscleMask, metode: Metode = "gmm2", *,
         per_tall[sl[0]] = np.where(n_per_tall > 0, 100.0 * s_per_tall / n_per_tall, np.nan)
     fraccio = 100.0 * float(s_per_tall.sum()) / float(n_per_tall.sum())
 
-    n_focus, focus_max = _focus(binari, area_px, focus_min_mm2, connectivitat_focus)
-    params_focus = {"definicio": "PROVISIONAL (pendent del Pol): components connexos 2D per tall del mapa "
-                                 "binari de greix; n_focus = total de tots els talls; focus_max_mm2 = àrea del més gran",
-                    "focus_min_mm2": float(focus_min_mm2), "connectivitat": int(connectivitat_focus),
-                    "mapa_binari": "P(greix) > 0,5" if suau else "classificació del mètode",
-                    "metode_id": metode}
     params["ponderacio"] = "Σ A_k·f_k / Σ A_k (àrea de píxel constant → equival a comptar vòxels)"
 
     comuns = dict(estat=Estat.AVALUABLE, capa="semiquantitativa", sequencia=SequenceClass.T1, origen="motor1")
     mesures = {
         "fraccio_area_greix_t1": Mesura(valor=fraccio, unitat="%", metode=_DESCRIPCIO[metode],
                                         parametres=params, criteri_ref=list(CRITERI_REF), **comuns),
-        "n_focus": Mesura(valor=float(n_focus), unitat="focus", metode="Components connexos del mapa de greix (provisional)",
-                          parametres=dict(params_focus), **comuns),
-        "focus_max_mm2": Mesura(valor=float(focus_max), unitat="mm2",
-                                metode="Àrea del focus de greix més gran (provisional)",
-                                parametres=dict(params_focus), **comuns),
     }
+    if focus_min_mm2 == "pendent":
+        # Q2: l'àrea mínima afecta els focus, mai la fracció global ni la fracció per tall.
+        for clau in ("n_focus", "focus_max_mm2"):
+            mesures[clau] = Mesura(estat=Estat.NO_AVALUABLE, origen="motor1", sequencia=SequenceClass.T1,
+                                   capa="semiquantitativa", motiu_codi=MotiuNoAvaluable.LLINDAR_NO_CALIBRAT,
+                                   motiu="pendent de definir l'àrea mínima dels focus (Q2)")
+    else:
+        n_focus, focus_max = _focus(binari, area_px, focus_min_mm2, connectivitat_focus)
+        params_focus = {"definicio": "PROVISIONAL (pendent del Pol): components connexos 2D per tall del mapa "
+                                     "binari de greix; n_focus = total de tots els talls; focus_max_mm2 = àrea del més gran",
+                        "focus_min_mm2": float(focus_min_mm2), "connectivitat": int(connectivitat_focus),
+                        "mapa_binari": "P(greix) > 0,5" if suau else "classificació del mètode",
+                        "metode_id": metode}
+        mesures["n_focus"] = Mesura(valor=float(n_focus), unitat="focus",
+                                    metode="Components connexos del mapa de greix (provisional)",
+                                    parametres=dict(params_focus), **comuns)
+        mesures["focus_max_mm2"] = Mesura(valor=float(focus_max), unitat="mm2",
+                                          metode="Àrea del focus de greix més gran (provisional)",
+                                          parametres=dict(params_focus), **comuns)
     prob = np.where(mc, prob, np.nan).astype(np.float32)
     return ResultatGreixT1(rid, mesures, prob_greix=_readonly(prob), retall=sl,
                            fraccio_per_tall=_readonly(per_tall), ajust=aj)
 
 
 def fat_t1_tots(rel: ImageVolume, masks: Mapping[str, MuscleMask], metode: Metode = "gmm2", *,
-                focus_min_mm2: float, abast: Abast = "conjunt", ancorar_greix: bool = True,
+                focus_min_mm2: float | Literal["pendent"], abast: Abast = "conjunt", ancorar_greix: bool = True,
                 variancia_comuna: bool = True, min_voxels: int = MIN_VOXELS_DEFECTE,
                 **kw) -> dict[str, ResultatGreixT1]:
     """`fat_t1` per a totes les màscares. Amb abast='conjunt', un sol ajust GMM amb els vòxels
