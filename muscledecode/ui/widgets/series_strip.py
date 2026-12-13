@@ -30,7 +30,8 @@ class SeriesStrip(QListWidget):
         self.setWrapping(False)
         self.setMovement(QListView.Movement.Static)
         self.setIconSize(QSize(ICON_PX, ICON_PX))
-        self.setSpacing(4)
+        self.setGridSize(QSize(110, 136))
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setFixedWidth(ICON_PX + 36)
         self.setToolTip("Sèries de l'estudi: clic per veure-la a la vista activa")
         self.itemClicked.connect(lambda it: self.seriesChosen.emit(it.data(Qt.ItemDataRole.UserRole)))
@@ -39,7 +40,10 @@ class SeriesStrip(QListWidget):
         """`items`: (clau, miniatura uint8, subtítol). La clau és el nom intern del volum."""
         self.clear()
         for key, img, sub in items:
-            it = QListWidgetItem(_icon(img), f"{key}\n{sub}" if sub else key)
+            label = {"fusio_T1": "Fusió T1", "n4_T1": "Correcció N4", "relativa_T1": "T1 relativa"}.get(
+                key, key.replace("serie_", "Sèrie ").replace("_", " "))
+            short = sub.rsplit(" · ", 1)[-1] if key.startswith(("fusio_", "n4_", "relativa_")) else sub
+            it = QListWidgetItem(_icon(img), f"{label}\n{short}" if short else label)
             it.setData(Qt.ItemDataRole.UserRole, key)
             it.setTextAlignment(Qt.AlignmentFlag.AlignHCenter)
             it.setToolTip(f"{key} — {sub}" if sub else key)

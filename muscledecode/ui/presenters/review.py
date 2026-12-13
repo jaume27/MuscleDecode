@@ -205,14 +205,14 @@ class ReviewPresenter(QObject):
         view.warn_label.setText(self._warnings_text())
 
     def _warnings_text(self) -> str:
-        """Avisos de lectura i de QC en una línia: només codis i abast, mai dades del pacient."""
+        """Mateix recompte que a Anàlisi, incloses les comprovacions no avaluades."""
         s = self.session
         if not s.is_open:
             return ""
-        items = [f"{i.codi} ({i.abast})" for i in s.incidencies_lectura]
+        n = len(s.incidencies_lectura)
         if s.qc is not None:
-            items += [f"{i['tipus']} ({i['abast']})" for i in s.qc.incidencies]
-        return ("Avisos: " + " · ".join(items)) if items else "Cap avís de lectura ni de qualitat."
+            n += len(s.qc.incidencies) + len(s.qc.no_avaluat)
+        return f"Avisos: {n} · Veure detall" if n else "Cap avís de lectura ni de qualitat."
 
     def go_next_issue(self) -> None:
         """Salta al següent tall de la cuixa amb omissions (i torna al primer si ja és l'últim)."""
@@ -307,8 +307,6 @@ class ReviewPresenter(QObject):
             self.review.report.set_pending_label("Anar als compartiments pendents")
             if first:                      # via de compartiments: la taula és la feina del metge
                 self.review.side_tabs.setCurrentWidget(cp)
-                total = sum(self.review.split.sizes()) or 1200
-                self.review.split.setSizes([150, max(400, total - 150 - 520), 520])
         else:
             self.review.pending_target = "troballes"
             self.review.report.set_pending_label("Anar a les troballes pendents")
@@ -503,6 +501,7 @@ class ReviewPresenter(QObject):
         if viewer is self.review.viewer:         # el panell de cuixes segueix la vista activa
             self.review.thigh_panel.setVisible(fused and SegmentThighs(self.session).available())
             self.review.muscles.setEnabled(not preview or fused)
+            self.review.update_visibility(self.review.muscles.visible())
         masks = (preview.masks if fused else {}) if preview else self.session.masks
         same = {k: m.data for k, m in masks.items()
                 if same_grid(m.geometry.affine_ras, m.data.shape, vol.geometry.affine_ras, vol.data.shape)}
@@ -583,7 +582,7 @@ class ReviewPresenter(QObject):
         lines += [f"Incidència de lectura: {i.codi} ({i.abast})" for i in s.incidencies_lectura]
         if s.masks:
             lines.append("Els contorns es veuen sobre el volum fusionat, després d'«Analitzar».")
-        self.review.qc_text.setPlainText("\n".join(lines))
+        self.review.qc_text.set_session(s, "\n".join(lines))
         self._set_busy(False)
         self.statusChanged.emit(f"{s.study.id_pseudonim} obert")
         self._report_key, self._report_html, self._report_img, self.last_saved = None, None, None, None
@@ -624,7 +623,7 @@ class ReviewPresenter(QObject):
             lines.append("Incidències de QC:")
             lines += [f"  {i['tipus']} ({i['abast']}): {i['efecte']}" for i in s.qc.incidencies] or ["  cap"]
             lines += [f"No avaluat: {k}" for k in s.qc.no_avaluat]
-        self.review.qc_text.setPlainText("\n".join(lines))
+        self.review.qc_text.set_session(s, "\n".join(lines))
         files = fingerprint_rows(s.fingerprint)
         resum = (f"Empremta ({'Ruta C · graus experts' if (s.fingerprint or {}).get('proveniencia', {}).get('ruta') == 'C' else 'Ruta B · Motor 1'}): "
                  f"{len(files)} músculs · resultat {r.get('estat', '—')}") if files else ""
@@ -645,7 +644,7 @@ class ReviewPresenter(QObject):
             n = len(s.masks) if model else 0
             avis = (f"MuscleMap només ha trobat {n} músculs de cuixa: comprova que la imatge sigui una cuixa en T1."
                     if model else f"MuscleMap no ha trobat cap múscul. {seg.get('detall') or ''}")
-            self.review.qc_text.setPlainText(avis + "\n\n" + self.review.qc_text.toPlainText())
+            self.review.qc_text.set_notice(avis)
             self.review.side_tabs.setCurrentWidget(self.review.qc_text)
             self.statusChanged.emit(avis)
         elif s.fingerprint is None and s.compartiments is not None:

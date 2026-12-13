@@ -12,6 +12,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QLabel, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget
 
+from muscledecode.app.usecases.study_summary import nom_muscul
 from muscledecode.ui.widgets.display import GRAU_COLORS, CellaEmpremta, FilaEmpremta
 
 COLUMNES = ("Estació", "Múscul", "Dreta (D)", "Esquerra (E)")
@@ -26,16 +27,23 @@ class FingerprintView(QWidget):
         self.summary.setWordWrap(True)
         self.table = QTableWidget(0, len(COLUMNES))
         self.table.setHorizontalHeaderLabels(COLUMNES)
-        self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().hide()
+        self.table.verticalHeader().setDefaultSectionSize(34)
+        self.table.setAlternatingRowColors(True)
+        self.table.setShowGrid(False)
+        self.table.horizontalHeaderItem(1).setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         h = self.table.horizontalHeader()
         h.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        h.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        for col in (1, 2, 3):
+            h.setSectionResizeMode(col, QHeaderView.ResizeMode.Stretch)
         self.table.cellDoubleClicked.connect(self._on_double_click)
         legend = QLabel("Grau Mercuri-equivalent 0–5 · % = proporció de l'àrea amb senyal de greix en T1 (no és PDFF) · "
                         "n/a = no avaluable (motiu al passar-hi el ratolí) · — = sense dada")
         legend.setWordWrap(True)
+        legend.setObjectName("muted")
+        self.summary.setStyleSheet("font-size: 15px; font-weight: 600;")
         lay = QVBoxLayout(self)
         lay.addWidget(self.summary)
         lay.addWidget(self.table, 1)
@@ -61,8 +69,8 @@ class FingerprintView(QWidget):
         self._talls.clear()
         for i, r in enumerate(rows):
             self.table.insertRow(i)
-            self.table.setItem(i, 0, QTableWidgetItem(r.estacio))
-            self.table.setItem(i, 1, QTableWidgetItem(r.muscul.replace("_", " ")))
+            self.table.setItem(i, 0, QTableWidgetItem((r.estacio or "").capitalize()))
+            self.table.setItem(i, 1, QTableWidgetItem(nom_muscul(r.muscul)))
             for col, cella in ((2, r.d), (3, r.e)):
                 self.table.setItem(i, col, self._item(cella))
                 if cella.tall_index is not None:

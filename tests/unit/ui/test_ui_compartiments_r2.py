@@ -60,6 +60,9 @@ def test_flux_compartiments_fins_al_pdf(qapp, tmp_path):
 
         # JO-13: clicar una fila porta al tall d'evidència del volum de treball
         cp.table.selectRow(0)
+        cp.sections.setCurrentIndex(1)
+        assert "Àrea màxima" in cp.details.toPlainText() and "Volum" in cp.details.toPlainText()
+        cp.sections.setCurrentIndex(0)
         cp._activate(0)
         assert v.volume_combo.currentText() == s.compartiments.source
 

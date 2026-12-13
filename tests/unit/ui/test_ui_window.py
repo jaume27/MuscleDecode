@@ -149,8 +149,8 @@ def test_expert_grades_fill_the_fingerprint_tab(qapp, win, tmp_path):
     assert win.session.resultat["estat"] == "parcial"                    # la fila 3 és fora d'escala
     assert "Ruta C" in fv.summary.text() and fv.table.rowCount() == 2
     cells = {fv.cell_text(r, 1): (fv.cell_text(r, 2), fv.cell_text(r, 3)) for r in range(fv.table.rowCount())}
-    assert cells["gracil"] == ("0 (expert)", "—") and cells["semitendinos"] == ("4 (expert)", "—")
-    row = next(r for r in range(fv.table.rowCount()) if fv.cell_text(r, 1) == "semitendinos")
+    assert cells["Gràcil"] == ("0 (expert)", "—") and cells["Semitendinós"] == ("4 (expert)", "—")
+    row = next(r for r in range(fv.table.rowCount()) if fv.cell_text(r, 1) == "Semitendinós")
     seen = []
     fv.sliceRequested.connect(seen.append)
     anterior = win.review.viewer.current_slice

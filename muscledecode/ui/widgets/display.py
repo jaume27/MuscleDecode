@@ -361,6 +361,8 @@ class FilaTroballa:
     detall: str                   # tooltip: afirmació completa, origen, camps de suport
     estat: str
     tall_index: Optional[int]
+    id_regio: Optional[str] = None
+    afirmacio: str = ""
 
 
 def finding_rows(findings) -> list[FilaTroballa]:
@@ -373,5 +375,5 @@ def finding_rows(findings) -> list[FilaTroballa]:
         regio = (f.id_regio or "global").replace("_", " ")
         txt = f"[{f.estat}] {regio}: {f.afirmacio}" + (f"  · tall {tall + 1}" if tall is not None else "")
         det = f"{f.afirmacio}\nOrigen: {f.origen}\nSuport: " + ", ".join(f.camps_suport)
-        out.append(FilaTroballa(f.id, txt, det, f.estat, tall))
+        out.append(FilaTroballa(f.id, txt, det, f.estat, tall, f.id_regio, f.afirmacio))
     return out

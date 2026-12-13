@@ -25,6 +25,69 @@ def qapp():
     return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 
+def test_filtrar_troballes_no_decideix_files_ocultes(qapp):
+    p = FindingsPanel()
+    decisions = []
+    p.decisionRequested.connect(lambda ids, action: decisions.append((ids, action)))
+    p.set_rows([
+        FilaTroballa("d", "Gràcil", "Suport tècnic", "proposada", 2, "cuixa.gracil.D", "volum de 8 cm³"),
+        FilaTroballa("e", "Gràcil", "Altres dades", "corregida", 3, "cuixa.gracil.E", "volum de 9 cm³"),
+        FilaTroballa("a", "Gràcil", "Revisada", "acceptada", 4, "cuixa.gracil.D", "volum de 5 cm³"),
+    ])
+    p.select_pending()
+    assert set(p.selected_ids()) == {"d", "e"}
+    p.search.setText("GRACIL dreta")
+    assert p.visible_count == 2 and p.selected_ids() == ["d"]
+    p.status_filter.setCurrentIndex(1)
+    assert p.visible_count == 1
+    p.select_pending()
+    assert "8 cm³" in p.detail.toPlainText()
+    p.technical.click()
+    assert "Suport tècnic" in p.detail.toPlainText()
+    p.accept_button.click()
+    assert decisions == [(["d"], "acceptar")]
+    p.search.setText("xyz")
+    assert not p.accept_button.isEnabled() and not p.selected_ids()
+    p.clear()
+    assert not p.search.text() and not p.technical.isChecked()
+
+
+def test_estat_avisos_mesures_i_registre(qapp):
+    from types import SimpleNamespace
+    from muscledecode.ui.widgets.analysis_panel import AnalysisPanel
+
+    p = AnalysisPanel()
+    qc = SimpleNamespace(incidencies=[], capacitats={"pdff": False}, no_avaluat=[
+        {"comprovacio": "gruix_tall", "motiu": "Gruix desconegut"}])
+    s = SimpleNamespace(resultat={"estat": "parcial"}, incidencies_lectura=[], qc=qc,
+                        analisi=[{"pas": "segmentacio", "estat": "pendent", "detall": "Cal revisar"}])
+    p.set_session(s, "registre original")
+    assert "Parcial" in p.title.text() and "Cal revisar" in p.detail.toPlainText()
+    p.buttons[1].click()
+    assert p.table.item(0, 0).text() == "Gruix del tall"
+    assert "Gruix desconegut" in p.detail.toPlainText()
+    p.buttons[2].click()
+    assert p.table.item(0, 1).text() == "No disponible"
+    p.buttons[3].click()
+    assert p.pages.currentWidget() == p.log and p.toPlainText() == "registre original"
+    p.clear()
+    assert not p.toPlainText() and p.table.rowCount() == 0
+
+
+def test_contorns_per_costat(qapp):
+    from muscledecode.ui.widgets.muscle_list import MuscleList
+
+    panel = MuscleList()
+    panel.set_muscles(["cuixa.gracil.D", "cuixa.gracil.E"])
+    events = []
+    panel.visibleChanged.connect(events.append)
+    panel.show_side("D")
+    panel.show_side("E")
+    panel.show_side("none")
+    panel.show_side("all")
+    assert events == [{"cuixa.gracil.D"}, {"cuixa.gracil.E"}, set(), {"cuixa.gracil.D", "cuixa.gracil.E"}]
+
+
 def _vol(nz=10, dz=5.0, z0=0.0):
     rng = np.random.default_rng(0)
     data = rng.uniform(0, 1000, size=(nz, 32, 48)).astype(np.float32)

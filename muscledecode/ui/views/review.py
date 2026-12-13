@@ -15,7 +15,6 @@ from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
     QLabel,
-    QPlainTextEdit,
     QPushButton,
     QSplitter,
     QTabWidget,
@@ -25,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from muscledecode.ui.views.fingerprint import FingerprintView
 from muscledecode.ui.views.report import ReportView
+from muscledecode.ui.widgets.analysis_panel import AnalysisPanel
 from muscledecode.ui.widgets.compartment_panel import CompartmentPanel
 from muscledecode.ui.widgets.findings_panel import FindingsPanel
 from muscledecode.ui.widgets.muscle_list import MuscleList
@@ -49,7 +49,7 @@ class ReviewView(QWidget):
         self.expert_button = QPushButton("Graus experts…")      # Ruta C (JO-6)
         self.expert_button.setToolTip("Carregar un CSV de graus experts (format provisional, Q9)")
         self.close_button = QPushButton("Tancar estudi")
-        top = QHBoxLayout()
+        top = self.top = QHBoxLayout()
         top.addWidget(QLabel("Sèrie:"))
         top.addWidget(self.volume_combo, 1)
         top.addWidget(self.analyze_button)
@@ -78,8 +78,11 @@ class ReviewView(QWidget):
         self.next_issue_button = QPushButton("Següent tall amb incidència")
         self.next_issue_button.setToolTip("Salta al proper tall de la cuixa amb omissions")
         self.next_issue_button.setEnabled(False)
-        self.warn_label = QLabel()
-        self.warn_label.setWordWrap(True)
+        self.warn_label = QPushButton()
+        self.warn_label.setStyleSheet("color: #ffce8b; padding: 3px 8px;")
+        self.warn_label.clicked.connect(self.show_warnings)
+        self.thigh_panel.setStyleSheet("QWidget#bounds {background: #122335; border-radius: 6px;}")
+        self.thigh_panel.setObjectName("bounds")
         self.interval = QLabel()
         self.thigh_info = QLabel()
         self.thigh_info.setWordWrap(True)
@@ -90,22 +93,53 @@ class ReviewView(QWidget):
         row.addWidget(self.segment_button)
         row.addWidget(self.next_issue_button)
         controls.addLayout(row)
-        controls.addWidget(self.thigh_info)
-        controls.addWidget(self.warn_label)
+        notes = QHBoxLayout()
+        notes.addWidget(self.thigh_info, 1)
+        notes.addWidget(self.warn_label)
+        controls.addLayout(notes)
         self.thigh_panel.hide()
 
         self.muscles = MuscleList()
         self.muscles.visibleChanged.connect(self.grid.set_visible_masks)
         self.findings = FindingsPanel()
-        self.qc_text = QPlainTextEdit()
-        self.qc_text.setReadOnly(True)
+        self.qc_text = AnalysisPanel()
         self.mask_title = QLabel("Músculs")
         muscles_page = QWidget()
         ml = QVBoxLayout(muscles_page)
-        ml.setContentsMargins(0, 0, 0, 0)
+        self.mask_title.setStyleSheet("font-weight: 600; font-size: 15px;")
+        self.mask_title.setWordWrap(True)
         ml.addWidget(self.mask_title)
+        masks = QHBoxLayout()
+        self.mask_buttons = {}
+        for label, key in (("Tots", "all"), ("Dreta", "D"), ("Esquerra", "E"), ("Cap", "none")):
+            button = QPushButton(label)
+            button.setObjectName("section")
+            button.clicked.connect(lambda _, side=key: self.muscles.show_side(side))
+            masks.addWidget(button)
+            self.mask_buttons[key] = button
+        ml.addLayout(masks)
         ml.addWidget(self.muscles, 1)
+        self.visible_count = QLabel()
+        self.visible_count.setObjectName("muted")
+        self.visible_count.setWordWrap(True)
+        ml.addWidget(self.visible_count)
+        self.muscles.visibleChanged.connect(self.update_visibility)
+        self.update_visibility(set())
         self.side_tabs = QTabWidget()
+        self.side_tabs.setObjectName("reviewPanel")
+        self.side_tabs.setMinimumWidth(375)
+        self.side_tabs.tabBar().setExpanding(True)
+        self.side_tabs.setStyleSheet("""
+            QTabWidget#reviewPanel::pane { border: 1px solid #293e53; background: #121f31; }
+            QTabBar::tab { padding: 9px 8px; }
+            QTabBar::tab:selected { background: #193744; color: #97f9e8; }
+            QPushButton#section { padding: 5px 3px; border-radius: 5px; font-size: 12px; }
+            QPushButton#section:checked { background: #174850; border-color: #3eaca6; color: #94f4e3; }
+            QPushButton#accept:enabled { color: #79f1dc; border-color: #31897f; background: #173d42; }
+            QPushButton#accept:hover { background: #215452; }
+            QPushButton#reject:enabled { color: #ffb1a6; }
+            QPlainTextEdit { padding: 5px; color: #cee0ee; }
+        """)
         self.side_tabs.addTab(muscles_page, "Músculs")
         self.side_tabs.addTab(self.findings, "Troballes")
         self.compartments = CompartmentPanel()                   # JO-11, JO-13 i JO-14
@@ -123,9 +157,10 @@ class ReviewView(QWidget):
         split.addWidget(self.series)
         split.addWidget(centre)
         split.addWidget(self.side_tabs)
-        split.setStretchFactor(1, 4)
-        split.setStretchFactor(2, 1)
-        split.setSizes([140, 800, 280])
+        split.setChildrenCollapsible(False)
+        split.setHandleWidth(7)
+        split.setStretchFactor(1, 1)
+        split.setSizes([130, 760, 420])
 
         self.fingerprint = FingerprintView()                     # pantalla «Empremta» (JO-5)
         self.tabs = QTabWidget()
@@ -138,6 +173,8 @@ class ReviewView(QWidget):
         self.tabs.addTab(self.fingerprint, "Empremta")
         self.report = ReportView()                               # pantalla «Informe» (JO-4)
         self.tabs.addTab(self.report, "Informe")
+        self.tabs.setCornerWidget(self.toolbar.options)
+        self.tabs.currentChanged.connect(lambda i: self.toolbar.options.setVisible(i == 0))
         self.report.goToPendingRequested.connect(self.show_pending_findings)
         lay = QVBoxLayout(self)
         lay.addLayout(top)
@@ -156,6 +193,15 @@ class ReviewView(QWidget):
             self._shortcuts.append(sc)
         self.set_enabled(False)
 
+    def update_visibility(self, ids):
+        total = self.muscles.count()
+        for button in self.mask_buttons.values():
+            button.setEnabled(bool(total) and self.muscles.isEnabled())
+        if total and not self.muscles.isEnabled():
+            self.visible_count.setText("Tria la fusió T1 o la correcció N4 per veure els contorns.")
+        else:
+            self.visible_count.setText(f"{len(ids)} de {total} contorns activats" if total else "Sense contorns disponibles.")
+
     @property
     def viewer(self) -> SliceViewer:
         """La vista activa (la que té la vora blava quan n'hi ha més d'una)."""
@@ -165,12 +211,19 @@ class ReviewView(QWidget):
         self.tabs.setCurrentIndex(0)
         self.viewer.set_slice(k)
 
+    def show_warnings(self):
+        self.side_tabs.setCurrentWidget(self.qc_text)
+        self.qc_text.buttons[1].click()
+
     def show_pending_findings(self) -> None:
         self.tabs.setCurrentIndex(0)
         if self.pending_target == "compartiments":
+            if not self.compartments.drawing:
+                self.compartments.sections.setCurrentIndex(0)
             self.side_tabs.setCurrentWidget(self.compartments)
             return
         self.side_tabs.setCurrentWidget(self.findings)
+        self.findings.reset_filters()
         self.findings.select_pending()
 
     def set_enabled(self, study_open: bool) -> None:
@@ -191,6 +244,8 @@ class ReviewView(QWidget):
         self.findings.clear()
         self.compartments.clear()
         self.pending_target = "troballes"
+        self.side_tabs.setCurrentIndex(0)
+        self.tabs.setCurrentIndex(0)
         self.qc_text.clear()
         self.fingerprint.clear()
         self.report.clear()

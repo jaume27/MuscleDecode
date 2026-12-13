@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
-from PySide6.QtWidgets import QCheckBox, QComboBox, QLabel, QToolBar
+from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLabel, QToolBar, QWidget
 
 from muscledecode.ui.widgets.display import LAYOUTS, WL_PRESETS
 
@@ -44,22 +44,24 @@ class ViewerToolbar(QToolBar):
         self.reset_action.setToolTip("Vista inicial (R): imatge sencera i finestra/nivell automàtica")
         self.reset_action.triggered.connect(self.resetRequested.emit)
         self.addAction(self.reset_action)
-        self.addSeparator()
 
-        self.addWidget(QLabel(" Finestra: "))
+        self.options = QWidget(self)
+        options = QHBoxLayout(self.options)
+        options.setContentsMargins(0, 0, 6, 0)
+        options.addWidget(QLabel("Finestra"))
         self.preset_combo = QComboBox()
         self.preset_combo.addItems(list(WL_PRESETS))
         self.preset_combo.setToolTip("Preajustos per percentils: a la RM la intensitat no té unitats fixes")
         self.preset_combo.activated.connect(lambda _i: self.presetChosen.emit(self.preset_combo.currentText()))
-        self.addWidget(self.preset_combo)
-        self.addSeparator()
+        options.addWidget(self.preset_combo)
+        options.addSpacing(8)
 
-        self.addWidget(QLabel(" Vistes: "))
+        options.addWidget(QLabel("Vistes"))
         self.layout_combo = QComboBox()
         self.layout_combo.addItems(list(LAYOUTS))
         self.layout_combo.setToolTip("1×1, 1×2 o 2×2 (dreceres 1, 2 i 4)")
         self.layout_combo.currentTextChanged.connect(self.layoutChosen.emit)
-        self.addWidget(self.layout_combo)
+        options.addWidget(self.layout_combo)
         self.layout_actions: dict[str, QAction] = {}
         for key, name in (("1", "1×1"), ("2", "1×2"), ("4", "2×2")):
             act = QAction(name, self)
@@ -72,7 +74,7 @@ class ViewerToolbar(QToolBar):
         self.sync_check.setChecked(True)
         self.sync_check.setToolTip("Les altres vistes van al tall de la mateixa posició física (mm)")
         self.sync_check.toggled.connect(self.syncChanged.emit)
-        self.addWidget(self.sync_check)
+        options.addWidget(self.sync_check)
 
     def set_tool(self, eina: str) -> None:
         self.tool_actions[eina].setChecked(True)

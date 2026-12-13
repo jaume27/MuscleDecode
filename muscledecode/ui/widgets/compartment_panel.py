@@ -10,10 +10,12 @@
 """
 from __future__ import annotations
 
+from html import escape
 from typing import Optional
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QAbstractItemView, QGridLayout, QHBoxLayout, QLabel, QPushButton,
+from PySide6.QtCore import Qt, Signal, QSignalBlocker
+from PySide6.QtWidgets import (QAbstractItemView, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QTextEdit,
+                               QPushButton, QTabWidget,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from muscledecode.ui.widgets.display import _coma
@@ -30,7 +32,7 @@ AJUDA_COLUMNES = (
     "Proporció de l'àrea amb senyal de greix en T1 (%). No és PDFF",
     "Diferència entre la dreta i l'esquerra del mateix compartiment (volum i greix)",
 )
-COLORS_ESTAT = {"pendent": "#E0A030", "acceptada": "#4CAF6A", "rebutjada": "#E05A4F", "no_avaluable": "#8A939B"}
+COLORS_ESTAT = {"pendent": "#ffca7b", "acceptada": "#68e2cb", "rebutjada": "#ff9f91", "no_avaluable": "#c0cfe2"}
 _MESURES = (("area_maxima", 1), ("area_mitjana", 1), ("volum_interval", 2), ("greix_t1", 1))
 _ESTATS = {"pendent": "pendent", "acceptada": "acceptada", "rebutjada": "rebutjada",
            "no_avaluable": "no avaluable"}
@@ -107,7 +109,23 @@ class CompartmentPanel(QWidget):
         self.table.setHorizontalHeaderLabels(list(COLUMNES))
         for c, tip in enumerate(AJUDA_COLUMNES):
             self.table.horizontalHeaderItem(c).setToolTip(tip)
+        self.info.setStyleSheet("font-weight: 600; font-size: 14px;")
         self.table.setAlternatingRowColors(True)
+        self.table.setShowGrid(False)
+        self.table.setWordWrap(False)
+        self.table.verticalHeader().setDefaultSectionSize(29)
+        self.table.setMinimumHeight(124)
+        # La taula principal sempre cap al lateral. El detall de la fila inclou
+        # àrees, volum, motius de no avaluabilitat i comparació bilateral.
+        for c in (3, 4, 5, 7):
+            self.table.hideColumn(c)
+        self.table.horizontalHeaderItem(2).setText("Talls")
+        self.table.horizontalHeaderItem(6).setText("T1 (%)")
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(6, QHeaderView.ResizeMode.Fixed)
+        self.table.setColumnWidth(6, 65)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
@@ -122,9 +140,11 @@ class CompartmentPanel(QWidget):
         self.reject_button.clicked.connect(lambda: self._decide("rebutjada"))
         self.na_button.clicked.connect(lambda: self._decide("no_avaluable"))
         self.reopen_button.clicked.connect(lambda: self.reopenRequested.emit(self.selected()))
-        rev = QHBoxLayout()
-        for b in (self.accept_button, self.reject_button, self.na_button, self.reopen_button):
-            rev.addWidget(b)
+        self.accept_button.setObjectName("accept")
+        self.reject_button.setObjectName("reject")
+        rev = QGridLayout()
+        for i, b in enumerate((self.accept_button, self.reject_button, self.na_button, self.reopen_button)):
+            rev.addWidget(b, i // 2, i % 2)
 
         self.draw_button = QPushButton("Dibuixar contorn")
         self.draw_button.setToolTip("Clica els punts del contorn de la regió seleccionada al tall actual; "
@@ -147,34 +167,51 @@ class CompartmentPanel(QWidget):
         self.next_step = QLabel("")
         self.next_step.setWordWrap(True)
         self.report_button = QPushButton("Anar a l'informe")
-        self.report_button.setStyleSheet("QPushButton { background: #378ADD; color: white; font-weight: 600;"
-                                         " border-radius: 6px; padding: 5px 14px; }")
+        self.report_button.setObjectName("accept")
         self.report_button.clicked.connect(self.goToReportRequested.emit)
         self.report_button.hide()
         nxt = QHBoxLayout()
         nxt.addWidget(self.next_step, 1)
         nxt.addWidget(self.report_button)
 
+        self.sections = QTabWidget()
+        review = QWidget()
+        rl = QVBoxLayout(review)
+        self.selection = QLabel()
+        self.selection.setObjectName("muted")
+        self.selection.setWordWrap(True)
+        rl.addWidget(self.selection)
+        rl.addLayout(rev)
+        rl.addStretch()
+        self.sections.addTab(review, "Revisió")
+        self.details = QTextEdit()
+        self.details.setReadOnly(True)
+        self.details.setMinimumHeight(110)
+        self.sections.addTab(self.details, "Mesures")
+        editor = QWidget()
+        el = QVBoxLayout(editor)
+        el.addLayout(ed)
+        el.addWidget(self.edit_info)
+        el.addStretch()
+        self.sections.addTab(editor, "Contorns")
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.info)
-        lay.addWidget(self.table, 1)
-        lay.addWidget(QLabel("Revisió del metge (files seleccionades):"))
-        lay.addLayout(rev)
-        lay.addWidget(QLabel("Corregir contorns:"))
-        lay.addLayout(ed)
-        lay.addWidget(self.edit_info)
+        lay.addWidget(self.table, 3)
+        lay.addWidget(self.sections, 2)
         lay.addLayout(nxt)
+        self._values = {}
         self._rids: list[str] = []
         self._preview = None
         self.drawing = False
         self.has_draft = False
         self.can_undo = False
-        self._update_buttons()
+        self.clear()
 
     # --- dades --------------------------------------------------------------------------------
     def set_result(self, preview, statuses: dict[str, str], can_undo: bool = False) -> None:
         sel = set(self.selected())
+        self._values.clear()
+        self.table.clearSelection()
         self._preview, self.can_undo = preview, can_undo
         self._rids = sorted(preview.masks) if preview else []
         self.table.setRowCount(len(self._rids))
@@ -188,13 +225,15 @@ class CompartmentPanel(QWidget):
                     region = None
             cells = [region_label(rid), _ESTATS.get(statuses.get(rid, "pendent"), statuses.get(rid, ""))]
             if region is not None:
-                cells.append(f"{len(region.talls_valids)}/{len(region.talls_seleccionats)} talls")
+                cells.append(f"{len(region.talls_valids)}/{len(region.talls_seleccionats)}")
                 cells += [measure_text(region.mesures.get(n), d) for n, d in _MESURES]
             else:
                 cells += ["pendent"] * (1 + len(_MESURES))
             cells.append(comparison_text(c2, rid) if c2 is not None and rid.endswith(".D") else "")
+            self._values[rid] = cells
             for c, text in enumerate(cells):
-                it = QTableWidgetItem(text)
+                it = QTableWidgetItem("n/a" if c == 6 and text.startswith("n/a") else text)
+                it.setToolTip(text)
                 it.setData(Qt.ItemDataRole.UserRole, rid)
                 if c == 1:
                     st = statuses.get(rid, "pendent")
@@ -206,29 +245,28 @@ class CompartmentPanel(QWidget):
                 if text.startswith("n/a"):
                     it.setToolTip("No avaluable: " + text[5:-1] if "(" in text else "No avaluable")
                 self.table.setItem(r, c, it)
-            if rid in sel:
-                self.table.selectRow(r)
-        self.table.resizeColumnsToContents()
+        with QSignalBlocker(self.table):
+            for r, rid in enumerate(self._rids):
+                if rid in sel:
+                    for col in range(len(COLUMNES)):
+                        self.table.item(r, col).setSelected(True)
+        self.table.setVisible(bool(self._rids))
+        self.sections.setVisible(bool(self._rids))
         pend_n = sum(1 for rid in self._rids if statuses.get(rid, "pendent") == "pendent")
         done = preview is not None and preview.c2 is not None and self._rids and pend_n == 0
         self.report_button.setVisible(bool(done))
         if preview is None:
             self.next_step.setText("")
         elif done:
-            self.next_step.setText("<b>Revisió completa.</b> Ja pots veure i desar l'informe PDF.")
+            self.next_step.setText("Revisió completa")
         else:
-            self.next_step.setText(f"<b>Pas següent:</b> revisa les {pend_n} regions pendents. Clica una fila per "
-                                   "veure-la al visor; selecciona-les i prem «Acceptar», «Rebutjar» o "
-                                   "«No avaluable». Si un contorn no és bo, corregeix-lo abans d'acceptar.")
+            self.next_step.setText("Revisa els contorns abans de validar cada regió.")
         if preview is None:
-            self.info.setText("Segmenta les cuixes per veure les mesures per compartiment.")
+            self.info.setText("Sense mesures per compartiment. Aquesta vista s’utilitza quan falten contorns musculars individuals.")
         elif preview.c2_error:
             self.info.setText(preview.c2_error + " · Els contorns es poden revisar igualment.")
         else:
-            pend = sum(1 for rid in self._rids if statuses.get(rid, "pendent") == "pendent")
-            self.info.setText(f"Proposta per revisar · versió {preview.versio} dels contorns · "
-                              f"{pend} regions pendents de revisar" if pend else
-                              f"Versió {preview.versio} dels contorns · totes les regions revisades")
+            self.info.setText(f"Cuixa   ·   Versió {preview.versio}   ·   {pend_n} de {len(self._rids)} per revisar")
         self._update_buttons()
 
     def selected(self) -> list[str]:
@@ -248,12 +286,17 @@ class CompartmentPanel(QWidget):
 
     def set_drawing(self, drawing: bool, has_draft: bool = False, text: str = "") -> None:
         self.drawing, self.has_draft = drawing, has_draft
+        if drawing or text:
+            self.sections.setCurrentIndex(2)
+        self.table.setEnabled(not drawing)
+        self.sections.setTabEnabled(0, not drawing)
         self.edit_info.setText(text)
         self._update_buttons()
 
     def clear(self) -> None:
         self.set_result(None, {})
         self.set_drawing(False)
+        self.sections.setCurrentIndex(0)
 
     # --- intern -------------------------------------------------------------------------------
     def _activate(self, row: int) -> None:
@@ -279,7 +322,25 @@ class CompartmentPanel(QWidget):
             signal.emit(ids[0])
 
     def _update_buttons(self) -> None:
-        n = len(self.selected())
+        ids = self.selected()
+        n = len(ids)
+        if n == 1 and ids[0] in self._values:
+            rid = ids[0]
+            vals = self._values[rid]
+            self.selection.setText(vals[0] + "   ·   " + vals[1])
+            diff = self._values.get(rid[:-1] + "D", vals)[7] or "—"
+            rows = ((vals[0], vals[2] + " talls"), ("Àrea màxima (mm²)", vals[3]),
+                    ("Àrea mitjana (mm²)", vals[4]), ("Volum (cm³)", vals[5]),
+                    ("Greix T1 (%)", vals[6]), ("Dreta − esquerra", diff))
+            self.details.setHtml('<table width="100%" cellspacing="2">' + "".join(
+                f'<tr><td width="45%" style="color:#acc3d8">{escape(label)}</td>'
+                f'<td style="color:#f0f7ff">{escape(value)}</td></tr>' for label, value in rows
+            ) + '</table>')
+        else:
+            self.selection.setText(f"{n} regions seleccionades" if n else "Selecciona una o més regions a la taula.")
+            self.details.setPlainText("Selecciona una sola regió per consultar les mesures i la diferència entre costats.")
+        if not self.drawing and not self.edit_info.text():
+            self.edit_info.setText("Tria una regió i el tall a corregir.")
         ready = self._preview is not None
         for b in (self.accept_button, self.reject_button, self.na_button, self.reopen_button):
             b.setEnabled(ready and n > 0 and not self.drawing)
