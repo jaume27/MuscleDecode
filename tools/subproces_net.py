@@ -57,6 +57,13 @@ def executa_python_net(codi: str, *, cwd=None, env: Optional[Mapping[str, str]] 
     env: None → s'hereta l'entorn actual; un dict → entorn mínim (aquest dict + imprescindibles).
     """
     entorn = None if env is None else entorn_minim(env)
-    complet = prefaci_camins(tuple(camins_extra)) + "\n" + codi
+    # Python 3.11 a Windows consulta la versió amb «cmd /c ver» i obre NUL una
+    # vegada. Inicialitza només aquesta dada del sistema abans del codi de prova,
+    # tal com fa tests/security/test_no_disk_writes.py. Els imports del projecte
+    # i tota la cadena continuen sota els hooks, sense excepcions per a Popen.
+    inici = ""
+    if sys.platform == "win32" and sys.version_info < (3, 12):
+        inici = "import platform; platform.uname()\n"
+    complet = inici + prefaci_camins(tuple(camins_extra)) + "\n" + codi
     return subprocess.run([sys.executable, "-I", "-B", "-c", complet], cwd=cwd, capture_output=True,
                           text=True, env=entorn, timeout=timeout, check=False)
